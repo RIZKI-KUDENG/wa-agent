@@ -32,6 +32,10 @@ SELECTORS: dict[str, list[str]] = {
     "search_box": [
         "div[contenteditable='true'][data-tab='3']",
         "#side div[contenteditable='true'][role='textbox']",
+        "input[aria-label*='Cari' i]",
+        "input[aria-label*='Search' i]",
+        "div[contenteditable='true'][aria-label*='Cari' i]",
+        "div[contenteditable='true'][aria-label*='Search' i]",
     ],
     # Kolom tulis pesan (hanya dipakai untuk pesan outbox yang sudah disetujui).
     "composer": [
@@ -40,18 +44,30 @@ SELECTORS: dict[str, list[str]] = {
     ],
     # Panel percakapan yang sedang terbuka.
     "main": ["#main"],
+    # Penanda header chat GRUP (bukan chat pribadi).
+    "group_header": [
+        "#main header [title*='info grup' i]",
+        "#main header [title*='group info' i]",
+    ],
     # Nama chat di header panel percakapan.
     "main_title": ["#main header span[title]", "#main header span[dir='auto']"],
-    # Satu gelembung pesan. data-id formatnya:
-    #   <fromMe>_<chatId>_<msgKey>[_<participant>]
-    #   contoh grup: false_120363000000000000@g.us_3EB0ABCDEF_6281234567890@c.us
+    # Satu gelembung pesan. data-id sekarang hanya kunci pesan, misal
+    # "AC1631AD40623521448EC3FA9BC28ABA" (tanpa id grup/pengirim). Format lama
+    # <fromMe>_<chatId>_<msgKey>[_<participant>] masih didukung.
     "message": ["div[data-id]"],
     # Pembungkus teks; atributnya berisi "[10.15, 11/12/2026] Nama: ".
     "copyable": ["div.copyable-text[data-pre-plain-text]", "[data-pre-plain-text]"],
     # Teks pesan di dalam pembungkus.
     "text": ["span.selectable-text", "span[dir='ltr']", "span[dir='auto']"],
     # Penanda media (gambar, video, voice note, dokumen, stiker).
+    # Urutan tidak penting: dipakai untuk "ada atau tidak".
     "media": [
+        "[data-testid='video-content']",
+        "[data-testid='image-thumb']",
+        "[data-testid='document-thumb']",
+        "[data-testid='sticker-container']",
+        "[data-testid*='audio' i]",
+        "[data-testid*='ptt' i]",
         "img[src^='blob:']",
         "video",
         "[data-icon='audio-play']",

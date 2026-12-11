@@ -28,6 +28,12 @@ jitter_minutes = 6
 full_visit_hours = 6
 # Maksimal scroll ke atas saat mengejar pesan yang terlewat.
 max_scroll_up = 15
+# Hampir realtime: tiap N detik cek badge belum dibaca di daftar chat (lokal,
+# tanpa membuka chat). Grup allowlist yang ber-badge langsung dibuka.
+# 0 = mati, hanya mengandalkan poll_minutes.
+watch_seconds = 10
+# Jeda minimal antar kunjungan ke grup yang sama lewat mode ini.
+min_visit_gap_seconds = 60
 # Jam aktif (WIB). Di luar jam ini collector diam.
 active_hours = "06:30-22:00"
 timezone = "Asia/Jakarta"

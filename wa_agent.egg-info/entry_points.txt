@@ -1,0 +1,2 @@
+[console_scripts]
+wa-agent = wa_agent.__main__:main_exit

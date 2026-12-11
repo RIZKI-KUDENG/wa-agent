@@ -50,8 +50,45 @@ def parse_data_id(data_id: str) -> ParsedId | None:
     )
 
 
+GROUP_SUFFIX = "@grup"  # chat_id buatan untuk format data-id baru (tanpa JID)
+_KEY_RE = re.compile(r"[0-9A-Za-z]{8,80}")
+
+
 def is_group_chat(chat_id: str) -> bool:
-    return chat_id.endswith("@g.us")
+    return chat_id.endswith("@g.us") or chat_id.endswith(GROUP_SUFFIX)
+
+
+def group_chat_id(chat_name: str) -> str:
+    return f"{chat_name.strip().casefold()}{GROUP_SUFFIX}"
+
+
+def identify(raw: dict) -> ParsedId | None:
+    """Kenali pesan dari data mentah observer.
+
+    WA Web lama: data-id = <fromMe>_<chatJid>_<key>[_<participant>].
+    WA Web sekarang: data-id hanya <key>; tidak ada JID di DOM. Chat dikenali
+    dari grup yang dibuka collector (chat_name, diset lewat setChat setelah
+    header diverifikasi), is_group dari header, from_me dari ikon gelembung.
+    """
+    data_id = raw.get("data_id") or ""
+    old = parse_data_id(data_id)
+    if old:
+        return old
+    if not _KEY_RE.fullmatch(data_id):
+        return None
+    name = (raw.get("chat_name") or "").strip()
+    if not name:
+        return None
+    chat_id = group_chat_id(name) if raw.get("is_group") else f"{name.casefold()}@chat"
+    return ParsedId(from_me=bool(raw.get("from_me")), chat_id=chat_id,
+                    msg_key=data_id, participant=None)
+
+
+def msg_uid(pid: ParsedId, data_id: str) -> str:
+    """Kunci unik pesan di DB. Format baru diberi awalan chat supaya tidak bentrok."""
+    if pid.chat_id.endswith(GROUP_SUFFIX) or pid.chat_id.endswith("@chat"):
+        return f"{pid.chat_id}/{pid.msg_key}"
+    return data_id
 
 
 def parse_pre_text(pre: str | None, date_order: str = "DMY") -> tuple[str | None, str | None]:
@@ -133,7 +170,7 @@ def classify(raw: dict, min_chars: int = 3, extra_noise: set[str] | None = None)
     Alasan: bukan_grup, tanpa_teks (stiker/media tanpa caption/pesan sistem),
     basa_basi. Duplikat dicek terpisah di db.py karena butuh riwayat.
     """
-    pid = parse_data_id(raw.get("data_id") or "")
+    pid = identify(raw)
     if not pid:
         return "id_tidak_dikenal"
     if not is_group_chat(pid.chat_id):

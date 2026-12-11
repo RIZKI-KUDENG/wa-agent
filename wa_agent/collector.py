@@ -10,7 +10,7 @@ import json
 import logging
 import random
 import signal
-from collections import Counter
+import time
 from datetime import datetime, timedelta
 from zoneinfo import ZoneInfo
 
@@ -22,11 +22,12 @@ if TYPE_CHECKING:
 from . import db, outbox
 from .browser import WA_URL, first_match, open_context, wait_state
 from .config import Config
-from .filters import is_group_chat, parse_data_id
+from .filters import group_chat_id, identify, msg_uid, parse_pre_text
 
 log = logging.getLogger("wa_agent")
 EXIT_NEED_LOGIN = 2  # systemd: RestartPreventExitStatus=2 3
 EXIT_BAD_CONFIG = 3
+OUTBOX_TICK = 3  # detik antar cek antrean pesan keluar
 
 
 def same_text(a: str, b: str) -> bool:
@@ -44,35 +45,24 @@ class Collector:
         self.visit_new: set[str] = set()  # id yang tersimpan selama kunjungan ini
         self.counts: dict[str, int] = {}
         self.stop = asyncio.Event()
-        # chat_id -> nama grup allowlist. Hanya pesan dari chat_id di sini yang disimpan.
-        # Nilainya nama grup persis seperti di config.
-        self.by_key = by_key = {g.casefold(): g for g in cfg.groups}
-        self.chat_map = {
-            cid: by_key[n.casefold()]
-            for cid, n in db.chat_groups(self.conn).items() if n.casefold() in by_key
-        }
-        self.visiting: str | None = None  # grup yang sedang dibuka
-        self.pending: dict[str, list[dict]] = {}  # pesan dari chat_id yang belum dikenal
+        # Nama grup persis seperti di config, dicari lewat casefold.
+        self.by_key = {g.casefold(): g for g in cfg.groups}
         self.used_search = False
+        self.last_attempt: dict[str, float] = {}  # grup -> waktu monotonic kunjungan terakhir
+        self.clock = time.monotonic
+        self.outbox_done = 0  # jumlah pesan outbox yang sudah diproses (terkirim/gagal)
 
     def now(self) -> datetime:
         return datetime.now(self.tz).replace(tzinfo=None, microsecond=0)
 
     # Dipanggil dari halaman lewat window.__waAgentPush(batch).
+    # chat_name di tiap pesan berasal dari setChat() yang hanya dipanggil
+    # collector setelah header grup diverifikasi, jadi bisa dipercaya.
     def on_batch(self, batch: list[dict]) -> None:
         for raw in batch:
-            pid = parse_data_id(raw.get("data_id") or "")
-            if pid and is_group_chat(pid.chat_id) and pid.chat_id not in self.chat_map \
-                    and self.visiting is not None:
-                # Belum tahu chat_id ini milik grup mana: tahan sampai learn_chat_id.
-                self.pending.setdefault(pid.chat_id, []).append(raw)
-                continue
             self._store(raw)
 
     def _store(self, raw: dict) -> None:
-        pid = parse_data_id(raw.get("data_id") or "")
-        # Nama chat diambil dari peta chat_id, bukan dari header halaman.
-        raw = {**raw, "chat_name": self.chat_map.get(pid.chat_id) if pid else None}
         try:
             res = db.store(
                 self.conn, raw, self.now(),
@@ -88,29 +78,16 @@ class Collector:
             return
         self.counts[res] = self.counts.get(res, 0) + 1
         if res == "stored":
-            self.visit_new.add(raw["data_id"])
+            self.visit_new.add(msg_uid(identify(raw), raw["data_id"]))
 
-    def learn_chat_id(self, ids: list[str], group: str) -> None:
-        """chat_id terbanyak di panel yang terbuka = chat_id grup ini."""
-        cids = Counter(
-            p.chat_id for p in map(parse_data_id, ids) if p and is_group_chat(p.chat_id)
-        )
-        if not cids:
-            return
-        cid = cids.most_common(1)[0][0]
-        for old in [k for k, v in self.chat_map.items() if v == group and k != cid]:
-            del self.chat_map[old]
-        self.chat_map[cid] = group
-        db.set_chat_group(self.conn, cid, group)
-        for raw in self.pending.pop(cid, []):
-            self._store(raw)
-
-    def flush_pending(self) -> None:
-        # Sisa pesan dari chat_id yang tidak dikenal: dicatat sebagai di luar allowlist.
-        pending, self.pending = self.pending, {}
-        for raws in pending.values():
-            for raw in raws:
-                self._store(raw)
+    def uids(self, ids: list[str], group: str) -> list[str]:
+        """data-id yang terlihat di layar -> kunci msg_id di DB."""
+        out = []
+        for i in ids:
+            pid = identify({"data_id": i, "chat_name": group, "is_group": True})
+            if pid:
+                out.append(msg_uid(pid, i))
+        return out
 
     # --- outbox: kirim pesan yang sudah disetujui ---------------------------
     async def process_outbox(self, page: Page) -> None:
@@ -129,26 +106,35 @@ class Collector:
             log.exception("outbox #%d: error saat mengirim", row["id"])
             ok, err = False, f"error: {type(e).__name__}"
         outbox.finish(self.conn, row["id"], ok, self.now(), err)
+        self.outbox_done += 1
         log.info("outbox #%d: %s", row["id"], "terkirim" if ok else f"gagal ({err})")
+
+    async def drain_outbox(self, page: Page, limit: int = 5) -> None:
+        """Kirim pesan disetujui yang sudah boleh dikirim (jeda antar kirim tetap berlaku)."""
+        db.beat(self.conn, self.now())  # MCP memakai ini untuk tahu collector hidup
+        if not self.cfg.send_enabled:
+            return
+        for _ in range(limit):
+            before = self.outbox_done
+            try:
+                await self.process_outbox(page)
+            except Exception:
+                log.exception("outbox gagal diproses")
+                return
+            if self.outbox_done == before:
+                return
 
     async def send_one(self, page: Page, row) -> tuple[bool, str | None]:
         group = self.by_key.get(row["chat_name"].casefold())
         if not group:
             return False, "grup tidak ada di allowlist"
-        chat_id = next((cid for cid, n in self.chat_map.items() if n == group), None)
-        if not chat_id:
-            return False, "chat_id grup belum dikenal"
         text = row["text"]
         self.visit_new = set()
-        self.visiting = group
         try:
+            # open_chat memverifikasi nama grup di header dan bahwa itu chat grup.
             if not await self.open_chat(page, group):
-                return False, "grup tidak bisa dibuka"
-            ids = await self.scan(page)
-            cids = Counter(p.chat_id for p in map(parse_data_id, ids) if p)
-            if not cids or cids.most_common(1)[0][0] != chat_id:
-                await page.keyboard.press("Escape")
-                return False, "chat yang terbuka bukan grup tujuan"
+                return False, "grup tidak bisa dibuka atau bukan grup tujuan"
+            await self.scan(page)
             box = await first_match(page, "composer")
             if not box or not await box.evaluate("el => window.__waAgent.inComposer(el)"):
                 await page.keyboard.press("Escape")
@@ -168,7 +154,7 @@ class Collector:
                 await self.pause(0.3, 0.8)
             typed = await box.evaluate("el => window.__waAgent.textOf(el)")
             if not same_text(typed, text):
-                await page.keyboard.press("Control+A")
+                await page.keyboard.press("ControlOrMeta+A")
                 await page.keyboard.press("Backspace")
                 await page.keyboard.press("Escape")
                 return False, "teks di kolom tulis tidak sama; dibatalkan"
@@ -176,16 +162,16 @@ class Collector:
             await page.keyboard.press("Enter")
             for _ in range(20):
                 await asyncio.sleep(1)
-                last = await page.evaluate("id => window.__waAgent.lastOutgoingText(id)", chat_id)
+                last = await page.evaluate("window.__waAgent.lastOutgoingText()")
                 if last and same_text(last, text):
                     break
             else:
+                await self.close_chat(page)
                 return False, "tidak terverifikasi; cek manual di HP (tidak dikirim ulang)"
-            await page.keyboard.press("Escape")
+            await self.close_chat(page)
             return True, None
         finally:
-            self.visiting = None
-            self.flush_pending()
+            await page.evaluate("window.__waAgent.setChat(null)")
             await self.clear_search(page)
 
     def in_active_hours(self) -> bool:
@@ -222,12 +208,21 @@ class Collector:
         if not self.used_search:
             return
         self.used_search = False
+        self.last_attempt: dict[str, float] = {}  # grup -> waktu monotonic kunjungan terakhir
+        self.clock = time.monotonic
+        self.outbox_done = 0  # jumlah pesan outbox yang sudah diproses (terkirim/gagal)
         if await self.focus_search(page):
-            await page.keyboard.press("Control+A")
+            await page.keyboard.press("ControlOrMeta+A")
             await page.keyboard.press("Backspace")
             await page.keyboard.press("Escape")
 
+    async def close_chat(self, page: Page) -> None:
+        await page.evaluate("window.__waAgent.setChat(null)")
+        await page.keyboard.press("Escape")
+
     async def open_chat(self, page: Page, name: str) -> bool:
+        """Buka grup, verifikasi header, lalu izinkan observer merekam (setChat)."""
+        await page.evaluate("window.__waAgent.setChat(null)")
         title_sel = f"#pane-side span[title={json.dumps(name)}]"
         loc = page.locator(title_sel).first
         if not await loc.count():
@@ -244,17 +239,23 @@ class Collector:
                 return False
         await loc.click()
         await self.pause(2, 4)
-        current = await page.evaluate("window.__waAgent.currentChat()")
-        if bool(current) and current.casefold() == name.casefold():
-            return True
-        log.warning("chat yang terbuka bukan %s; ditutup", name)
-        await page.keyboard.press("Escape")
-        return False
+        titles = await page.evaluate("window.__waAgent.headerTitles()")
+        if name.casefold() not in {t.casefold() for t in titles}:
+            log.warning("chat yang terbuka bukan %s; ditutup", name)
+            await page.keyboard.press("Escape")
+            return False
+        if not await page.evaluate("window.__waAgent.isGroupChat()"):
+            log.warning("%s bukan chat grup; ditutup dan tidak direkam", name)
+            await page.keyboard.press("Escape")
+            return False
+        await page.evaluate("name => window.__waAgent.setChat(name)", name)
+        db.set_chat_group(self.conn, group_chat_id(name), name)
+        return True
 
     async def scan(self, page: Page) -> list[str]:
         return await page.evaluate("window.__waAgent.scanVisible()")
 
-    async def read_open_chat(self, page: Page) -> None:
+    async def read_open_chat(self, page: Page, group: str) -> None:
         await self.scan(page)
         # WA bisa membuka chat di posisi "pesan belum dibaca" pertama: turun dulu.
         for _ in range(10):
@@ -265,7 +266,7 @@ class Collector:
                 break
         # Lalu naik sampai bertemu pesan yang sudah tersimpan sebelum kunjungan ini.
         for _ in range(self.cfg.max_scroll_up):
-            ids = await self.scan(page)
+            ids = self.uids(await self.scan(page), group)
             if db.known_ids(self.conn, ids) - self.visit_new:
                 break
             at_top = await page.evaluate("window.__waAgent.scroll(-1)")
@@ -274,24 +275,40 @@ class Collector:
                 break
 
     async def visit(self, page: Page, group: str) -> None:
+        self.last_attempt[group] = self.clock()
         self.visit_new = set()
-        self.visiting = group
         try:
             if not await self.open_chat(page, group):
                 return
-            self.learn_chat_id(await self.scan(page), group)
-            await self.read_open_chat(page)
+            await self.read_open_chat(page, group)
             db.mark_visited(self.conn, group, self.now())
-            await page.keyboard.press("Escape")  # tutup chat
+            await self.close_chat(page)
         finally:
-            self.visiting = None
-            self.flush_pending()
+            await page.evaluate("window.__waAgent.setChat(null)")
             await self.clear_search(page)
         log.info("grup dikunjungi: %s, pesan baru tersimpan: %d", group, len(self.visit_new))
 
-    async def cycle(self, page: Page) -> None:
+    async def watch_badges(self, page: Page) -> None:
+        """Mode hampir realtime: buka grup allowlist yang baru punya badge belum dibaca."""
         unread = {t.casefold() for t in await page.evaluate("window.__waAgent.unreadChats()")}
-        targets = [g for g in self.cfg.groups if g.casefold() in unread or self.due_full_visit(g)]
+        for g in self.cfg.groups:
+            if self.stop.is_set():
+                return
+            if g.casefold() not in unread:
+                continue
+            if self.clock() - self.last_attempt.get(g, float("-inf")) < self.cfg.min_visit_gap_seconds:
+                continue
+            log.info("badge baru di %s", g)
+            await self.pause(2, 8)  # jangan langsung, biar tidak terlalu mekanis
+            await self.visit(page, g)
+
+    async def cycle(self, page: Page, force: bool = False) -> None:
+        unread = {t.casefold() for t in await page.evaluate("window.__waAgent.unreadChats()")}
+        badge = [g for g in self.cfg.groups if g.casefold() in unread]
+        due = [g for g in self.cfg.groups if self.due_full_visit(g)]
+        targets = list(self.cfg.groups) if force else sorted(set(badge) | set(due))
+        log.info("putaran: %d grup ber-badge, %d jatuh tempo kunjungan, %d dikunjungi%s",
+                 len(badge), len(due), len(targets), " (paksa)" if force else "")
         random.shuffle(targets)
         for g in targets:
             if self.stop.is_set():
@@ -303,7 +320,7 @@ class Collector:
             log.info("retensi: %d pesan lama dihapus", removed)
         log.info("ringkas hitungan sejak start: %s", self.counts)
 
-    async def run(self, max_runtime_hours: float = 12) -> int:
+    async def run(self, max_runtime_hours: float = 12, once: bool = False) -> int:
         if not self.cfg.groups:
             log.error("collector.groups kosong. Isi allowlist grup dulu di config.")
             return EXIT_BAD_CONFIG
@@ -321,7 +338,7 @@ class Collector:
                 log.error("belum login (status: %s). Jalankan: python -m wa_agent login", state)
                 await ctx.close()
                 return EXIT_NEED_LOGIN
-            await self.pause(10, 20)  # biarkan WA selesai sinkron
+            await self.pause(6, 10)  # biarkan WA selesai sinkron
             await page.evaluate("window.__waAgent.start()")
             log.info("collector jalan, %d grup di allowlist", len(self.cfg.groups))
             while not self.stop.is_set() and loop.time() < deadline:
@@ -329,22 +346,39 @@ class Collector:
                     log.error("sesi WA terputus (QR muncul). Perlu login ulang.")
                     await ctx.close()
                     return EXIT_NEED_LOGIN
+                # Pesan yang sudah disetujui didahulukan sebelum membaca grup.
+                await self.drain_outbox(page)
+                if once:
+                    # Mode uji: kirim outbox, kunjungi semua grup allowlist sekali, lalu keluar.
+                    await self.cycle(page, force=True)
+                    await self.drain_outbox(page)
+                    break
                 if self.in_active_hours():
                     try:
                         await self.cycle(page)
                     except Exception:
                         log.exception("putaran gagal; lanjut putaran berikutnya")
+                else:
+                    log.info("di luar jam aktif; menunggu")
                 wait = (self.cfg.poll_minutes + random.uniform(0, self.cfg.jitter_minutes)) * 60
                 until = loop.time() + wait
-                # Sambil menunggu putaran berikutnya, cek outbox tiap ~20 detik.
+                # Sambil menunggu putaran berikutnya: cek outbox tiap OUTBOX_TICK
+                # detik (query DB, murah), dan kalau mode hampir realtime aktif,
+                # cek badge tiap watch_seconds.
+                watch = self.cfg.watch_seconds
+                next_watch = loop.time()
                 while not self.stop.is_set() and loop.time() < until:
+                    await self.drain_outbox(page)
+                    if watch > 0 and loop.time() >= next_watch and self.in_active_hours():
+                        next_watch = loop.time() + watch
+                        try:
+                            await self.watch_badges(page)
+                        except Exception:
+                            log.exception("cek badge gagal")
                     try:
-                        await self.process_outbox(page)
-                    except Exception:
-                        log.exception("outbox gagal diproses")
-                    try:
-                        await asyncio.wait_for(self.stop.wait(),
-                                               timeout=max(0.1, min(20, until - loop.time())))
+                        await asyncio.wait_for(
+                            self.stop.wait(),
+                            timeout=max(0.1, min(OUTBOX_TICK, until - loop.time())))
                     except asyncio.TimeoutError:
                         pass
             await ctx.close()
@@ -352,25 +386,90 @@ class Collector:
         return 0
 
 
-async def doctor(cfg: Config) -> int:
-    """Cek selector tanpa membuka chat apa pun."""
+async def doctor(cfg: Config, buka: str | None = None) -> int:
+    """Cek selector. Tanpa --buka tidak ada chat yang dibuka.
+
+    Dengan --buka "Nama Grup" (harus di allowlist), grup itu dibuka untuk
+    mengecek selector pesan. Isi pesan tidak dicetak, hanya panjangnya.
+    """
     from playwright.async_api import async_playwright
+
+    if buka and buka.casefold() not in cfg.allowed:
+        print(f"'{buka}' tidak ada di collector.groups; --buka hanya untuk grup allowlist")
+        return 3
+
+    def print_report(report: dict, keys: set[str] | None = None) -> None:
+        for key, rows in report.items():
+            if keys and key not in keys:
+                continue
+            for sel, n in rows:
+                print(f"{'OK ' if n else '-- '} {key:15} {n:4}  {sel}")
+
     async with async_playwright() as p:
         ctx, page = await open_context(p, cfg)
         await page.goto(WA_URL, wait_until="domcontentloaded")
         state = await wait_state(page, 120)
         print("status:", state)
         await asyncio.sleep(5)
-        report = await page.evaluate("window.__waAgent.selectorReport()")
-        for key, rows in report.items():
-            for sel, n in rows:
-                print(f"{'OK ' if n else '-- '} {key:15} {n:4}  {sel}")
+        print_report(await page.evaluate("window.__waAgent.selectorReport()"))
         if state == "logged_in":
             unread = await page.evaluate("window.__waAgent.unreadChats()")
             print("chat dengan badge belum dibaca:", len(unread))
-            print("grup allowlist yang terlihat di daftar chat:")
+            unread_set = {t.casefold() for t in unread}
+            print("grup allowlist yang terlihat di daftar chat (dan ada badge belum dibaca?):")
             for g in cfg.groups:
                 n = await page.locator(f"#pane-side span[title={json.dumps(g)}]").count()
-                print(f"  {'ya   ' if n else 'tidak'} {g}")
+                b = "badge" if g.casefold() in unread_set else "-"
+                print(f"  {'ya   ' if n else 'tidak'} {b:5} {g}")
+            print("\nkandidat kotak cari / input di luar panel chat:")
+            for c in await page.evaluate("window.__waAgent.inputCandidates()"):
+                print("  ", json.dumps(c, ensure_ascii=False))
+        if state == "logged_in" and buka:
+            col = Collector(cfg)
+            group = next(g for g in cfg.groups if g.casefold() == buka.casefold())
+            print(f"\nmembuka grup: {group}")
+            opened = await col.open_chat(page, group)
+            print("terbuka:", opened, "| teks header:",
+                  await page.evaluate("window.__waAgent.headerTitles()"))
+            await asyncio.sleep(3)
+            print_report(await page.evaluate("window.__waAgent.selectorReport()"),
+                         {"main", "main_title", "group_header", "message", "copyable", "text",
+                          "media", "composer"})
+            print("chat grup terdeteksi:", await page.evaluate("window.__waAgent.isGroupChat()"))
+            # Chat bisa terbuka di posisi lama: turun ke pesan paling baru dulu.
+            for _ in range(15):
+                if await page.evaluate("window.__waAgent.scroll(1)"):
+                    break
+                await asyncio.sleep(1)
+            await asyncio.sleep(2)
+            print("\ndata-testid di dalam pesan (jumlah):")
+            print("  ", json.dumps(await page.evaluate("window.__waAgent.testidSummary()"),
+                                   ensure_ascii=False))
+            sample = await page.evaluate("window.__waAgent.messageSample(30)")
+            print("\ncontoh 5 pesan terakhir (isi tidak dicetak):")
+            for m in [dict(x) for x in sample[-5:]]:
+                m.pop("data_id", None)
+                sent, sender = parse_pre_text(m.get("pre_text"), cfg.date_order)
+                m["terbaca_sent_at"], m["terbaca_pengirim"] = sent, sender
+                print("  ", json.dumps(m, ensure_ascii=False))
+            # Kerangka pesan yang paling berguna: pesan terbaru dari saya, dan
+            # pesan terbaru tanpa pembungkus teks lama dan tanpa media.
+            picks = {}
+            for m in reversed(sample):
+                if "saya" not in picks and m.get("dari_saya"):
+                    picks["saya"] = m["data_id"]
+                if "teks_baru" not in picks and not m["ada_copyable"] and not m["ada_media"]:
+                    picks["teks_baru"] = m["data_id"]
+            for label, mid in picks.items():
+                print(f"\nkerangka HTML pesan terbaru ({label}), teks diganti panjangnya:")
+                for line in (await page.evaluate("id => window.__waAgent.messageSkeleton(id)", mid))[:70]:
+                    print("  ", line)
+            print("\nstruktur DOM (untuk mencari id grup dan penanda pesan saya):")
+            print(json.dumps(await page.evaluate("window.__waAgent.domProbe()"),
+                             ensure_ascii=False, indent=1))
+            if opened:
+                await col.close_chat(page)
+            await col.clear_search(page)
+            col.conn.close()
         await ctx.close()
         return 0

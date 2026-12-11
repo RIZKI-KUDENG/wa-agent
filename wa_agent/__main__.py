@@ -20,7 +20,10 @@ def main() -> int:
     lg.add_argument("--headed", action="store_true", help="tampilkan jendela browser (di desktop)")
     co = sub.add_parser("collect", help="jalankan pengumpul")
     co.add_argument("--max-hours", type=float, default=12, help="keluar setelah N jam (systemd restart)")
-    sub.add_parser("doctor", help="cek selector DOM tanpa membuka chat")
+    co.add_argument("--sekali", action="store_true",
+                    help="uji: kunjungi semua grup allowlist satu kali lalu keluar")
+    dr = sub.add_parser("doctor", help="cek selector DOM (tanpa membuka chat, kecuali --buka)")
+    dr.add_argument("--buka", metavar="GRUP", help="buka satu grup allowlist untuk cek selector pesan")
     sub.add_parser("purge", help="hapus pesan lebih tua dari retention_days")
     sub.add_parser("stats", help="jumlah pesan per grup dan yang dibuang")
     mc = sub.add_parser("mcp", help="jalankan MCP server (stdio, atau --http untuk custom connector)")
@@ -37,13 +40,13 @@ def main() -> int:
         return 0 if asyncio.run(login(cfg)) else 1
     if args.cmd == "collect":
         from .collector import Collector
-        return asyncio.run(Collector(cfg).run(args.max_hours))
+        return asyncio.run(Collector(cfg).run(args.max_hours, once=args.sekali))
     if args.cmd == "mcp":
         from .mcp_server import run
         return run(cfg, args.http)
     if args.cmd == "doctor":
         from .collector import doctor
-        return asyncio.run(doctor(cfg))
+        return asyncio.run(doctor(cfg, args.buka))
 
     conn = db.connect(cfg.db_path)
     now = datetime.now(ZoneInfo(cfg.timezone)).replace(tzinfo=None, microsecond=0)
@@ -54,5 +57,9 @@ def main() -> int:
     return 0
 
 
-if __name__ == "__main__":
+def main_exit() -> None:
     sys.exit(main())
+
+
+if __name__ == "__main__":
+    main_exit()

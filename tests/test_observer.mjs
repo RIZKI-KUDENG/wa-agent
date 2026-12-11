@@ -10,6 +10,7 @@ const SELECTORS = {
   text: ["span.selectable-text"], media: ["img[src^='blob:']"],
   chat_row: ["#pane-side div[role='listitem']"], chat_row_title: ["span[title]"],
   unread_badge: ["span[aria-label*='unread' i]", "span[aria-label*='belum dibaca' i]"],
+  group_header: ["#main header [title*='info grup' i]"],
 };
 const G = "120363000000000000@g.us";
 const msg = (id, text, pre = "[10.15, 11/12/2026] Budi: ") =>
@@ -31,6 +32,11 @@ const got = [];
 w.__waAgentSelectors = SELECTORS;
 w.__waAgentPush = (batch) => got.push(...batch);
 w.eval(readFileSync(new URL("../wa_agent/observer.js", import.meta.url), "utf8"));
+
+// sebelum collector memverifikasi grup (setChat), tidak ada yang direkam
+await w.__waAgent.scanVisible();
+assert.equal(got.length, 0);
+w.__waAgent.setChat("Grup Kantor");
 
 // scanVisible: tangkap pesan di #main saja, emoji ikut terbaca
 const ids = await w.__waAgent.scanVisible();
@@ -96,10 +102,77 @@ assert.deepEqual([...w.__waAgent.unreadChats()], ["Grup Kantor"]);
 // helper kirim: kolom tulis dan verifikasi pesan keluar
 assert.equal(w.__waAgent.inComposer(w.document.getElementById("tulis")), true);
 assert.equal(w.__waAgent.inComposer(w.document.getElementById("cari")), false);
-assert.equal(w.__waAgent.lastOutgoingText(G), null);
+assert.equal(w.__waAgent.lastOutgoingText(), null);
 list.insertAdjacentHTML("beforeend",
   `<div data-id="true_${G}_Z1_6281@c.us"><div class="copyable-text" data-pre-plain-text="[11.00, 11/12/2026] Saya: ">` +
   `<span class="selectable-text">Siap, saya kirim <img alt="🙏"></span></div></div>`);
-assert.equal(w.__waAgent.lastOutgoingText(G), "Siap, saya kirim 🙏");
-assert.equal(w.__waAgent.lastOutgoingText("lain@g.us"), null);
+assert.equal(w.__waAgent.lastOutgoingText(), "Siap, saya kirim 🙏");
+// doctor: kandidat input di luar chat, dan contoh pesan tanpa isi
+const cands = w.__waAgent.inputCandidates();
+assert.ok(cands.some((c) => c.ancestor_id === "cari"));
+assert.ok(!cands.some((c) => c.ancestor_id === "tulis"));
+const sample = w.__waAgent.messageSample(2);
+assert.equal(sample.length, 2);
+assert.equal(sample[1].data_id_bentuk, "true_…@g.us_…_…@c.us");
+assert.equal(sample[1].panjang_teks, "Siap, saya kirim 🙏".length);
+assert.ok(!JSON.stringify(sample).includes("Siap"));
+// header grup: nama grup dan daftar anggota sama-sama terbaca
+w.document.querySelector("#main header").insertAdjacentHTML("beforeend", `<span title="Rizki, Anda">Rizki, Anda</span>`);
+assert.deepEqual([...w.__waAgent.headerTitles()], ["Grup Kantor", "Rizki, Anda"]);
+const probe = w.__waAgent.domProbe();
+assert.deepEqual([...probe.header], ["Grup Kantor", "Rizki, Anda"]);
+assert.ok(Object.keys(probe.jid_attrs).some((k) => k.includes("#@g.us")));
+assert.ok(!JSON.stringify(probe).includes("120363"));
+assert.ok(!JSON.stringify(probe).includes("Siap"));
+// --- format WA Web sekarang: data-id tanpa JID, arah pesan dari ikon ekor ---
+const bubble = (id, text, tail) =>
+  `<div data-id="${id}">${tail ? `<span data-icon="${tail}"></span>` : ""}` +
+  `<div class="copyable-text" data-pre-plain-text="[09.00, 12/12/2026] X: ">` +
+  `<span class="selectable-text">${text}</span></div></div>`;
+w.document.querySelector("#main header [title='Rizki, Anda']").remove();
+assert.equal(w.__waAgent.isGroupChat(), false);
+w.document.querySelector("#main header").insertAdjacentHTML("beforeend",
+  `<span title="klik di sini untuk melihat info grup"></span>`);
+assert.equal(w.__waAgent.isGroupChat(), true);
+const n0 = got.length;
+list.insertAdjacentHTML("beforeend",
+  bubble("AC00000000000001", "Dari orang lain", "tail-in") +
+  bubble("AC00000000000002", "Lanjutan orang lain", null) +
+  bubble("AC00000000000003", "Dari saya", "tail-out") +
+  bubble("AC00000000000004", "Lanjutan saya", null));
+await w.__waAgent.scanVisible();
+const fresh = got.slice(n0).filter((m) => m.data_id.startsWith("AC"));
+assert.deepEqual(fresh.map((m) => [m.data_id, m.from_me, m.is_group, m.chat_name]), [
+  ["AC00000000000001", false, true, "Grup Kantor"],
+  ["AC00000000000002", false, true, "Grup Kantor"],
+  ["AC00000000000003", true, true, "Grup Kantor"],
+  ["AC00000000000004", true, true, "Grup Kantor"],
+]);
+assert.equal(w.__waAgent.lastOutgoingText(), "Lanjutan saya");
+
+// penanda grup kedua: daftar anggota diakhiri "Anda"
+w.document.querySelector("#main header [title*='info grup']").remove();
+assert.equal(w.__waAgent.isGroupChat(), false);
+w.document.querySelector("#main header").insertAdjacentHTML("beforeend", `<span title="Rizki, Anda"></span>`);
+assert.equal(w.__waAgent.isGroupChat(), true);
+
+// kerangka HTML: struktur terlihat, isi teks tidak
+const sk = w.__waAgent.messageSkeleton(-2).join("\n");
+assert.ok(sk.includes("data-icon=tail-out"));
+assert.ok(sk.includes("#teks(9)"));
+assert.ok(!sk.includes("Dari saya"));
+
+// skeleton per data-id dan ringkasan data-testid
+assert.ok(w.__waAgent.messageSkeleton("AC00000000000003").join("\n").includes("data-icon=tail-out"));
+assert.equal(typeof w.__waAgent.testidSummary(), "object");
+
+// pindah grup: id pesan yang sama di grup lain tetap direkam sekali di sana
+w.__waAgent.setChat(null);
+list.insertAdjacentHTML("beforeend", bubble("AC00000000000009", "Saat pindah chat", "tail-in"));
+await new Promise((r) => setTimeout(r, 20));
+assert.ok(!got.some((m) => m.data_id === "AC00000000000009"));
+w.__waAgent.setChat("Grup Lain");
+await w.__waAgent.scanVisible();
+assert.ok(got.some((m) => m.data_id === "AC00000000000009" && m.chat_name === "Grup Lain"));
+assert.ok(got.some((m) => m.data_id === "AC00000000000001" && m.chat_name === "Grup Lain"));
 console.log("observer.js: semua uji lolos");

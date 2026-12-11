@@ -37,9 +37,9 @@ sudo apt update && sudo apt install -y python3-venv
 sudo useradd --system --create-home --home-dir /var/lib/wa-agent --shell /usr/sbin/nologin waagent
 sudo chmod 700 /var/lib/wa-agent
 sudo mkdir -p /opt/wa-agent /etc/wa-agent
-sudo cp -r wa_agent requirements.txt /opt/wa-agent/
+sudo cp -r wa_agent pyproject.toml requirements.txt /opt/wa-agent/
 sudo python3 -m venv /opt/wa-agent/venv
-sudo /opt/wa-agent/venv/bin/pip install -r /opt/wa-agent/requirements.txt
+sudo /opt/wa-agent/venv/bin/pip install /opt/wa-agent   # memasang perintah wa-agent
 # hanya chromium-headless-shell, plus library sistem yang dibutuhkan
 sudo PLAYWRIGHT_BROWSERS_PATH=/opt/wa-agent/browsers \
   /opt/wa-agent/venv/bin/playwright install --with-deps --only-shell chromium
@@ -81,18 +81,25 @@ Setelah berhasil, PNG QR dihapus otomatis. Sesi tersimpan di
 cd /opt/wa-agent && wa doctor
 ```
 
-`doctor` tidak membuka chat apa pun. Ia mencetak berapa elemen yang cocok per
+Untuk uji, `wa collect --sekali` mengunjungi semua grup allowlist satu kali
+lalu keluar.
+
+`doctor` tidak membuka chat apa pun, kecuali dengan `--buka "Nama Grup"`
+(hanya grup allowlist) untuk mengecek selector pesan dan kolom tulis. Isi
+pesan tidak dicetak, hanya bentuk `data-id`, format waktu, dan panjang teks. Ia mencetak berapa elemen yang cocok per
 selector dan apakah grup di allowlist terlihat di daftar chat. Baris `--`
 artinya selector itu tidak cocok; perbaiki di `selectors.py`.
 
 Lalu isi `collector.groups` di `/etc/wa-agent/config.toml` dengan nama grup
 persis seperti di WA. Grup di luar daftar tidak pernah dibuka. Chat pribadi
-tidak pernah disimpan (dicek dari ID `@g.us`).
+tidak pernah disimpan, walau namanya sama dengan grup di allowlist.
 
-Saat grup pertama kali dibuka, collector mencatat `chat_id` grup itu
-(tabel `chat_groups`). Setelah itu pesan dicocokkan ke allowlist lewat
-`chat_id`, bukan lewat judul header, jadi pesan tidak salah masuk grup
-walau header telat berganti saat pindah chat.
+WA Web sekarang tidak menaruh ID grup atau nomor di DOM (`data-id` hanya
+berisi kunci pesan). Karena itu pesan hanya direkam setelah collector
+sendiri membuka grup dan memverifikasi header: nama grup cocok dan ada
+tautan "info grup". Selama pindah chat, perekaman dimatikan dulu, jadi
+pesan tidak salah masuk grup. Arah pesan (dari kamu atau orang lain)
+dibaca dari ikon ekor gelembung (`tail-out`/`tail-in`).
 
 ## Jalankan sebagai service
 
@@ -111,10 +118,18 @@ restart).
 
 ## Cara kerja dan batasannya
 
-- WA Web hanya merender pesan dari chat yang sedang dibuka. Karena itu tiap
-  15 menit (plus acak) collector membuka grup allowlist yang punya badge
-  belum dibaca, scroll turun, lalu scroll naik sampai bertemu pesan yang sudah
-  tersimpan. Tiap grup juga dikunjungi minimal tiap 6 jam walau tanpa badge.
+- WA Web hanya merender pesan dari chat yang sedang dibuka, jadi grup harus
+  dibuka untuk dibaca. Ada dua jalur:
+  - **Hampir realtime** (`watch_seconds = 10`): tiap ~10 detik collector
+    melihat daftar chat (tanpa membuka apa pun). Begitu grup allowlist punya
+    badge belum dibaca, grup itu dibuka setelah jeda acak 2-8 detik. Jeda
+    minimal antar kunjungan ke grup yang sama 60 detik
+    (`min_visit_gap_seconds`). Pesan biasanya masuk DB dalam 10-60 detik.
+  - **Putaran berkala** (`poll_minutes`): tiap 15 menit (plus acak), dan tiap
+    grup dikunjungi minimal tiap 6 jam walau tanpa badge, untuk menangkap
+    pesan yang sudah kamu baca duluan di HP.
+  Saat grup dibuka, collector scroll turun lalu naik sampai bertemu pesan
+  yang sudah tersimpan.
 - **Membuka grup = menandai dibaca.** Centang biru di grup tetap terkirim
   walau laporan dibaca dimatikan. Kalau yang ditautkan WA kerjamu sendiri,
   badge belum dibaca di HP ikut hilang.
@@ -169,7 +184,7 @@ Tool yang tersedia:
    Setelah itu baru ia memanggil `kirim_pesan` lagi dengan token **dan teks
    yang sama persis**. Teks beda, token salah, atau lewat 10 menit: ditolak.
 3. Collector mengecek outbox tiap ~20 detik. Sebelum mengetik, ia memastikan
-   chat yang terbuka benar grup tujuan (dicek dari `chat_id`), kolom tulis
+   chat yang terbuka benar grup tujuan (nama di header dan penanda grup), kolom tulis
    kosong (draf kamu tidak ikut terkirim), dan teks yang terketik sama.
    Setelah Enter, ia memastikan pesan muncul di chat.
 4. Tidak ada kirim ulang otomatis. Kalau tidak terverifikasi, status `gagal`
@@ -184,11 +199,24 @@ tidak bisa dikirimi.
 allow". Token di langkah 2 mencegah agen mengubah teks setelah kamu setuju,
 tapi tidak bisa mencegah agen yang dibiarkan menyetujui sendiri.
 
+### Pakai di laptop (Claude Code)
+
+Pasang project sebagai paket supaya perintah `wa-agent` bisa dipanggil dari
+folder mana pun, lalu daftarkan (ganti path sesuai lokasi project):
+
+```bash
+.venv/bin/pip install -e .
+claude mcp add wa-agent -- /path/ke/wa-agent/.venv/bin/wa-agent -c /path/ke/wa-agent/config.toml mcp
+```
+
+Path relatif di config (`data/wa.db`) dihitung dari folder config, jadi
+aman walau Claude Code menjalankan server dari folder lain.
+
 ### Pakai lewat SSH (Claude Code / Claude Desktop)
 
 ```bash
-claude mcp add wa-agent -- ssh vps sudo -u waagent /opt/wa-agent/venv/bin/python \
-  -m wa_agent -c /etc/wa-agent/config.toml mcp
+claude mcp add wa-agent -- ssh vps sudo -u waagent /opt/wa-agent/venv/bin/wa-agent \
+  -c /etc/wa-agent/config.toml mcp
 ```
 
 Tidak perlu port terbuka. Untuk Claude Desktop, isi perintah yang sama di

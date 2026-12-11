@@ -21,6 +21,7 @@ from .config import Config
 
 log = logging.getLogger("wa_agent.mcp")
 MAX_ROWS = 500
+BEAT_STALE_SECONDS = 60  # collector dianggap mati kalau tanda hidup lebih tua dari ini
 
 INSTRUCTIONS = """\
 Server ini berisi pesan grup WhatsApp kerja milik pengguna (hanya grup di allowlist).
@@ -46,6 +47,21 @@ class Tools:
 
     def now(self) -> datetime:
         return datetime.now(self.tz).replace(tzinfo=None, microsecond=0)
+
+    def _collector_alive(self, c: sqlite3.Connection) -> bool:
+        last = db.last_beat(c)
+        return last is not None and (self.now() - last).total_seconds() <= BEAT_STALE_SECONDS
+
+    def _delivery_note(self, c: sqlite3.Connection) -> dict:
+        if self._collector_alive(c):
+            return {"collector_aktif": True,
+                    "catatan": "Collector sedang jalan; pesan biasanya terkirim dalam 5-15 detik. "
+                               "Cek dengan status_pesan."}
+        return {"collector_aktif": False,
+                "catatan": "Collector TIDAK sedang jalan, jadi pesan belum akan terkirim. Beri tahu "
+                           "pengguna untuk menjalankan collector (perintah: wa-agent ... collect). "
+                           "Persetujuan berlaku "
+                           f"{int(self.cfg.send_approved_ttl_minutes)} menit."}
 
     def _group(self, name: str) -> str:
         g = self.groups.get((name or "").strip().casefold())
@@ -166,16 +182,20 @@ class Tools:
                            token_ttl_minutes=self.cfg.send_token_ttl_minutes,
                            max_per_day=self.cfg.send_max_per_day)
             return {"status": "disetujui", "id_usulan": int(id_usulan), "grup": g,
-                    "catatan": "Collector akan mengirim dalam sekitar 30 detik. Cek dengan status_pesan."}
+                    **self._delivery_note(c)}
 
     def status_pesan(self, id_usulan: int) -> dict:
         with closing(self._conn()) as c:
             r = outbox.get(c, int(id_usulan))
+            alive = self._collector_alive(c)
         if r is None:
             raise ValueError("usulan tidak ditemukan")
-        return {"id_usulan": r["id"], "grup": r["chat_name"], "teks": r["text"],
-                "status": r["status"], "dibuat": r["created_at"], "disetujui": r["approved_at"],
-                "selesai": r["finished_at"], "error": r["error"]}
+        out = {"id_usulan": r["id"], "grup": r["chat_name"], "teks": r["text"],
+               "status": r["status"], "dibuat": r["created_at"], "disetujui": r["approved_at"],
+               "selesai": r["finished_at"], "error": r["error"], "collector_aktif": alive}
+        if r["status"] == "disetujui" and not alive:
+            out["catatan"] = "Collector tidak jalan; pesan akan terkirim setelah collector dinyalakan."
+        return out
 
     def batalkan_pesan(self, id_usulan: int) -> dict:
         with closing(self._conn()) as c:

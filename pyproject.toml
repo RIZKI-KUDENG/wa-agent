@@ -1,0 +1,22 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "wa-agent"
+version = "0.1.0"
+description = "Pengumpul grup WhatsApp kerja (WA Web + Playwright) dengan MCP server"
+requires-python = ">=3.11"
+dependencies = ["playwright>=1.49", "mcp>=2.3,<3"]
+
+[project.optional-dependencies]
+qr = ["qrcode>=7.4"]
+
+[project.scripts]
+wa-agent = "wa_agent.__main__:main_exit"
+
+[tool.setuptools]
+packages = ["wa_agent"]
+
+[tool.setuptools.package-data]
+wa_agent = ["observer.js"]

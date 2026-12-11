@@ -6,7 +6,7 @@ import sqlite3
 from datetime import datetime, timedelta
 
 from . import outbox
-from .filters import classify, parse_data_id, parse_pre_text, text_hash
+from .filters import classify, identify, msg_uid, parse_pre_text, text_hash
 
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS messages (
@@ -47,6 +47,12 @@ CREATE TABLE IF NOT EXISTS chat_groups (
 CREATE TABLE IF NOT EXISTS chat_visits (
     chat_name  TEXT PRIMARY KEY,
     visited_at TEXT NOT NULL
+);
+
+-- Tanda "collector masih hidup", dibaca MCP server.
+CREATE TABLE IF NOT EXISTS heartbeat (
+    name TEXT PRIMARY KEY,
+    at   TEXT NOT NULL
 );
 """
 
@@ -99,11 +105,12 @@ def store(
     if reason is None and allowed_chats is not None:
         if not chat_name or chat_name.casefold() not in allowed_chats:
             reason = "di_luar_allowlist"
+    pid = identify(raw)
+    uid = msg_uid(pid, raw["data_id"]) if pid else None
     if reason is None and conn.execute(
-        "SELECT 1 FROM messages WHERE msg_id = ?", (raw["data_id"],)
+        "SELECT 1 FROM messages WHERE msg_id = ?", (uid,)
     ).fetchone():
         reason = "sudah_ada"
-    pid = parse_data_id(raw.get("data_id") or "")
     if reason is None:
         h = text_hash(pid.chat_id, raw["text"])
         since = (now - timedelta(hours=dup_window_hours)).strftime(TS_FMT)
@@ -129,7 +136,7 @@ def store(
             sent_at, sent_at_raw, text, text_hash, captured_at)
            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
         (
-            raw["data_id"], pid.chat_id, chat_name, pid.participant, sender_name,
+            uid, pid.chat_id, chat_name, pid.participant, sender_name,
             int(pid.from_me), sent_at, raw.get("pre_text"), raw["text"].strip(),
             text_hash(pid.chat_id, raw["text"]), now.strftime(TS_FMT),
         ),
@@ -158,6 +165,20 @@ def set_chat_group(conn: sqlite3.Connection, chat_id: str, chat_name: str) -> No
         (chat_id, chat_name),
     )
     conn.commit()
+
+
+def beat(conn: sqlite3.Connection, now: datetime, name: str = "collector") -> None:
+    conn.execute(
+        "INSERT INTO heartbeat(name, at) VALUES (?, ?) "
+        "ON CONFLICT(name) DO UPDATE SET at = excluded.at",
+        (name, now.strftime(TS_FMT)),
+    )
+    conn.commit()
+
+
+def last_beat(conn: sqlite3.Connection, name: str = "collector") -> datetime | None:
+    row = conn.execute("SELECT at FROM heartbeat WHERE name = ?", (name,)).fetchone()
+    return datetime.strptime(row[0], TS_FMT) if row else None
 
 
 def mark_visited(conn: sqlite3.Connection, chat_name: str, now: datetime) -> None:

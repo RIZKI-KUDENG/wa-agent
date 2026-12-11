@@ -1,17 +1,15 @@
-"""Logika Collector tanpa browser: routing chat_id dan pengaman kotak cari."""
+"""Logika Collector tanpa browser: penyimpanan per grup dan pengaman kotak cari."""
 import asyncio
 import unittest
 
 from wa_agent import collector as col
 from wa_agent import config
 
-A = "120363000000000001@g.us"
-B = "120363000000000002@g.us"
 
-
-def raw(gid, key, text, header="Grup A"):
-    return {"data_id": f"false_{gid}_{key}_6281@c.us", "text": text,
-            "pre_text": "[10.15, 11/12/2026] Budi: ", "chat_name": header, "has_media": False}
+def raw(key, text, chat="Grup A", is_group=True, from_me=False):
+    # Format data-id WA Web sekarang: hanya kunci pesan, tanpa JID.
+    return {"data_id": key, "text": text, "pre_text": "[10.15, 11/12/2026] Budi: ",
+            "chat_name": chat, "is_group": is_group, "from_me": from_me, "has_media": False}
 
 
 def make_cfg():
@@ -38,39 +36,32 @@ class Base(unittest.TestCase):
             "SELECT chat_id, chat_name FROM messages ORDER BY id").fetchall()
 
 
-class TestRouting(Base):
-    def test_header_telat_tidak_salah_nama(self):
-        # Sedang membuka Grup B, header masih "Grup A": pesan B ditahan dulu.
-        self.c.visiting = "Grup B"
-        self.c.on_batch([raw(B, "B1", "Laporan grup B", header="Grup A")])
+class TestStore(Base):
+    def test_simpan_per_grup(self):
+        self.c.on_batch([raw("AC1631AD40623521448E", "Rapat jam 2 di ruang A"),
+                         raw("AC1631AD40623521448E", "Laporan grup B", chat="Grup B")])
+        # Kunci pesan sama di dua grup tidak bentrok.
+        self.assertEqual([tuple(r) for r in self.rows()],
+                         [("grup a@grup", "Grup A"), ("grup b@grup", "Grup B")])
+        self.assertEqual(self.c.visit_new, {"grup a@grup/AC1631AD40623521448E",
+                                            "grup b@grup/AC1631AD40623521448E"})
+
+    def test_bukan_grup_dan_di_luar_allowlist(self):
+        self.c.on_batch([raw("AAAA11112222", "Pesan pribadi", is_group=False),
+                         raw("BBBB11112222", "Grup lain", chat="Grup Lain"),
+                         raw("CCCC11112222", "Tanpa grup aktif", chat=None)])
         self.assertEqual(self.rows(), [])
-        self.c.learn_chat_id([raw(B, "B1", "")["data_id"]], "Grup B")
-        self.assertEqual([tuple(r) for r in self.rows()], [(B, "Grup B")])
+        self.assertEqual(self.c.counts,
+                         {"bukan_grup": 1, "di_luar_allowlist": 1, "id_tidak_dikenal": 1})
 
-    def test_chat_id_tak_dikenal_dibuang(self):
-        self.c.visiting = "Grup A"
-        self.c.on_batch([raw(B, "B1", "Pesan nyasar dari grup lain")])
-        self.c.visiting = None
-        self.c.flush_pending()
-        self.assertEqual(self.rows(), [])
-        self.assertEqual(self.c.counts, {"di_luar_allowlist": 1})
+    def test_uids_untuk_cek_pesan_lama(self):
+        self.c.on_batch([raw("AC1631AD40623521448E", "Rapat jam 2 di ruang A")])
+        ids = self.c.uids(["AC1631AD40623521448E", "FFFF00001111"], "Grup A")
+        self.assertEqual(col.db.known_ids(self.c.conn, ids), {ids[0]})
 
-    def test_peta_tersimpan_dan_dipakai_lagi(self):
-        self.c.learn_chat_id([raw(A, "A0", "")["data_id"]], "Grup A")
-        self.assertEqual(col.db.chat_groups(self.c.conn), {A: "Grup A"})
-        # Di luar kunjungan, pesan dari chat_id yang sudah dikenal langsung disimpan.
-        self.c.on_batch([raw(A, "A1", "Rapat jam 2 ya", header="Apa saja")])
-        self.assertEqual([tuple(r) for r in self.rows()], [(A, "Grup A")])
-
-    def test_mayoritas_chat_id(self):
-        ids = [raw(B, f"B{i}", "")["data_id"] for i in range(3)] + [raw(A, "A9", "")["data_id"]]
-        self.c.learn_chat_id(ids, "Grup B")
-        self.assertEqual(self.c.chat_map, {B: "Grup B"})
-
-    def test_ganti_chat_id_grup(self):
-        self.c.learn_chat_id([raw(A, "A0", "")["data_id"]], "Grup A")
-        self.c.learn_chat_id([raw(B, "B0", "")["data_id"]], "Grup A")
-        self.assertEqual(self.c.chat_map, {B: "Grup A"})
+    def test_dari_saya_tersimpan(self):
+        self.c.on_batch([raw("DDDD11112222", "Baik, saya kirim sore ini", from_me=True)])
+        self.assertEqual(self.c.conn.execute("SELECT from_me FROM messages").fetchone()[0], 1)
 
 
 class FakeKeyboard:
@@ -145,3 +136,84 @@ class TestSearchGuard(Base):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class TestCycle(Base):
+    def run_cycle(self, unread, force=False):
+        visited = []
+
+        class Page:
+            async def evaluate(self, js):
+                assert "unreadChats" in js
+                return unread
+
+        async def visit(page, g):
+            visited.append(g)
+
+        async def nopause(lo, hi):
+            pass
+
+        self.c.visit, self.c.pause = visit, nopause
+        with self.assertLogs("wa_agent", "INFO") as logs:
+            asyncio.run(self.c.cycle(Page(), force=force))
+        return sorted(visited), "\n".join(logs.output)
+
+    def test_belum_pernah_dikunjungi(self):
+        visited, logs = self.run_cycle([])
+        self.assertEqual(visited, ["Grup A", "Grup B"])
+        self.assertIn("2 jatuh tempo", logs)
+
+    def test_badge_dari_judul_mana_pun_di_baris(self):
+        now = self.c.now()
+        col.db.mark_visited(self.c.conn, "Grup A", now)
+        col.db.mark_visited(self.c.conn, "Grup B", now)
+        visited, logs = self.run_cycle(["Budi: tolong cek", "grup b"])
+        self.assertEqual(visited, ["Grup B"])
+        self.assertIn("1 grup ber-badge, 0 jatuh tempo", logs)
+
+    def test_paksa(self):
+        now = self.c.now()
+        col.db.mark_visited(self.c.conn, "Grup A", now)
+        col.db.mark_visited(self.c.conn, "Grup B", now)
+        visited, logs = self.run_cycle([], force=True)
+        self.assertEqual(visited, ["Grup A", "Grup B"])
+        self.assertIn("(paksa)", logs)
+
+
+class TestWatch(Base):
+    def setUp(self):
+        super().setUp()
+        self.t = 1000.0
+        self.c.clock = lambda: self.t
+        self.visited = []
+
+        async def visit(page, g):
+            self.c.last_attempt[g] = self.c.clock()
+            self.visited.append(g)
+
+        async def nopause(lo, hi):
+            pass
+
+        self.c.visit, self.c.pause = visit, nopause
+        self.c.cfg.min_visit_gap_seconds = 60
+
+    def watch(self, unread):
+        class Page:
+            async def evaluate(self, js):
+                return unread
+
+        asyncio.run(self.c.watch_badges(Page()))
+
+    def test_badge_langsung_dikunjungi_dengan_jeda(self):
+        self.watch(["Grup A"])
+        self.assertEqual(self.visited, ["Grup A"])
+        self.t += 30  # badge masih ada (misal gagal buka): jangan dibuka lagi dulu
+        self.watch(["Grup A"])
+        self.assertEqual(self.visited, ["Grup A"])
+        self.t += 31
+        self.watch(["Grup A", "Grup Lain"])
+        self.assertEqual(self.visited, ["Grup A", "Grup A"])
+
+    def test_tanpa_badge_tidak_dibuka(self):
+        self.watch(["Keluarga", "Teman"])
+        self.assertEqual(self.visited, [])
