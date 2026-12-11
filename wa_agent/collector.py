@@ -19,7 +19,7 @@ from typing import TYPE_CHECKING
 if TYPE_CHECKING:
     from playwright.async_api import Page
 
-from . import autoreply, db, kb, outbox
+from . import autoreply, db, kb, outbox, qa
 from .browser import WA_URL, first_match, open_context, wait_state
 from .config import Config
 from .filters import group_chat_id, identify, msg_uid, parse_pre_text
@@ -84,6 +84,7 @@ class Collector:
             pid = identify(raw)
             uid = msg_uid(pid, raw["data_id"])
             self.visit_new.add(uid)
+            self._qa(raw, pid, uid)
             if self.cfg.autoreply_enabled:
                 sent_at, sender = parse_pre_text(raw.get("pre_text"), self.cfg.date_order)
                 if autoreply.is_trigger(
@@ -92,7 +93,30 @@ class Collector:
                         now=self.now()):
                     log.info("autoreply: tag dari %s di %s", sender, raw.get("chat_name"))
                     self.pending_auto.append(
-                        autoreply.Trigger(uid, raw["chat_name"], raw["text"]))
+                        autoreply.Trigger(uid, raw["chat_name"], raw["text"],
+                                          raw.get("quoted_text")))
+
+    def _qa(self, raw: dict, pid, uid: str) -> None:
+        """Grup tanya-jawab: reply -> pasangan pasti; gelembung lanjutan digabung;
+        selain itu coba pasangan tebakan."""
+        chat = raw.get("chat_name") or ""
+        if chat.casefold() not in self.cfg.qa_allowed:
+            return
+        try:
+            sent_at, sender = parse_pre_text(raw.get("pre_text"), self.cfg.date_order)
+            kw = dict(msg_id=uid, chat_name=chat, sender_name=sender,
+                      from_me=bool(pid.from_me), sent_at=sent_at, now=self.now())
+            if raw.get("quoted_text"):
+                res = qa.add(self.conn, chat_id=pid.chat_id, quoted_text=raw["quoted_text"],
+                             quoted_author=raw.get("quoted_author"), answer_text=raw["text"], **kw)
+            else:
+                res = qa.extend(self.conn, **kw)
+                if res is None:
+                    res = qa.guess(self.conn, chat_id=pid.chat_id, **kw)
+            if res in ("disimpan", "lanjutan"):
+                log.info("tanya-jawab %s: %s", chat, res)
+        except Exception:
+            log.exception("gagal memasangkan tanya-jawab")
 
     # --- tugas latar: jawab tag dan sinkron basis pengetahuan ----------------
     def _spawn(self, coro) -> None:
@@ -490,7 +514,7 @@ async def doctor(cfg: Config, buka: str | None = None) -> int:
             await asyncio.sleep(3)
             print_report(await page.evaluate("window.__waAgent.selectorReport()"),
                          {"main", "main_title", "group_header", "message", "copyable", "text",
-                          "media", "composer"})
+                          "media", "composer", "quoted", "quoted_text"})
             print("chat grup terdeteksi:", await page.evaluate("window.__waAgent.isGroupChat()"))
             # Chat bisa terbuka di posisi lama: turun ke pesan paling baru dulu.
             for _ in range(15):
@@ -516,6 +540,11 @@ async def doctor(cfg: Config, buka: str | None = None) -> int:
                     picks["saya"] = m["data_id"]
                 if "teks_baru" not in picks and not m["ada_copyable"] and not m["ada_media"]:
                     picks["teks_baru"] = m["data_id"]
+                if "balasan" not in picks and m.get("ada_kutipan"):
+                    picks["balasan"] = m["data_id"]
+            n_quote = sum(1 for m in sample if m.get("ada_kutipan"))
+            print(f"\npesan yang membalas (ada kutipan): {n_quote} dari {len(sample)}"
+                  + ("" if n_quote else "  <- kalau grup ini punya balasan, cek selector 'quoted'"))
             for label, mid in picks.items():
                 print(f"\nkerangka HTML pesan terbaru ({label}), teks diganti panjangnya:")
                 for line in (await page.evaluate("id => window.__waAgent.messageSkeleton(id)", mid))[:70]:

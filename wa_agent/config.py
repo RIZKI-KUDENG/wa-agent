@@ -47,6 +47,7 @@ class Config:
     kb_refresh_hours: float = 6
     kb_service_account_file: str = ""
     kb_embedding_dir: str = ""
+    kb_qa_groups: list[str] = field(default_factory=list)
     # [autoreply]
     autoreply_enabled: bool = False
     autoreply_senders: list[str] = field(default_factory=list)
@@ -62,6 +63,11 @@ class Config:
     @property
     def allowed(self) -> set[str]:
         return {g.casefold() for g in self.groups}
+
+    @property
+    def qa_allowed(self) -> set[str]:
+        """Grup tanya-jawab yang juga ada di allowlist."""
+        return {g.casefold() for g in self.kb_qa_groups} & self.allowed
 
 
 def _parse_hours(s: str | None) -> tuple[time | None, time | None]:
@@ -119,6 +125,7 @@ def load(path: str) -> Config:
         mcp_allowed_hosts=list(m.get("allowed_hosts", [])),
         kb_sheets=[x.strip() for x in k.get("sheets", []) if x.strip()],
         kb_refresh_hours=float(k.get("refresh_hours", 6)),
+        kb_qa_groups=[x.strip() for x in k.get("qa_groups", []) if x.strip()],
         kb_embedding_dir=loc(k["embedding_dir"]) if k.get("embedding_dir") else "",
         kb_service_account_file=loc(k["service_account_file"]) if k.get("service_account_file") else "",
         autoreply_enabled=bool(ar.get("enabled", False)),

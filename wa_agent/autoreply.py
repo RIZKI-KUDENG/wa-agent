@@ -17,7 +17,7 @@ import unicodedata
 from dataclasses import dataclass
 from datetime import datetime, timedelta
 
-from . import kamus, kb, outbox
+from . import kamus, kb, outbox, qa
 from .config import Config
 
 log = logging.getLogger("wa_agent")
@@ -60,6 +60,7 @@ class Trigger:
     msg_id: str
     chat_name: str
     text: str
+    quoted_text: str | None = None  # isi pesan yang di-reply oleh tag (kalau ada)
 
 
 def init(conn: sqlite3.Connection) -> None:
@@ -131,6 +132,30 @@ def question_of(cfg: Config, text: str) -> str:
     for m in cfg.autoreply_mention:
         q = re.sub(re.escape(m), " ", q, flags=re.I)
     return " ".join(q.split())
+
+
+def resolve_question(cfg: Config, conn: sqlite3.Connection, trig: Trigger) -> str | None:
+    """Pertanyaan yang dicari. Tag tanpa isi ("@kudeng bantu jawab dong") memakai
+    pesan yang di-reply; kalau tidak pakai reply, pertanyaan terakhir dari orang
+    lain sebelum tag yang terlihat seperti pertanyaan (gelembung beruntun
+    digabung). None kalau tidak ada pertanyaan yang jelas."""
+    q = question_of(cfg, trig.text)
+    if qa.substantive(q) >= 2:
+        return q
+    if trig.quoted_text:
+        chat_id = conn.execute("SELECT chat_id FROM messages WHERE msg_id = ?",
+                               (trig.msg_id,)).fetchone()
+        full = qa.full_question(conn, chat_id[0], trig.quoted_text)[1] if chat_id else trig.quoted_text
+        return qa.scrub(full) or q
+    ctx = qa.context_question(conn, trig.msg_id)
+    if ctx:
+        log.info("autoreply: tag tanpa isi, memakai pertanyaan sebelumnya di grup")
+        return ctx
+    return None  # tidak ada pertanyaan yang jelas: jangan menebak
+
+
+ASK_REPLY = ("Maaf, saya belum tahu pertanyaan yang mana. Tolong tag saya sambil "
+             "Balas (reply) pesan pertanyaannya ya.")
 
 
 def context_block(rows: list[dict]) -> str:
@@ -215,6 +240,10 @@ def template_reply(rows: list[dict], n: int = 2) -> str:
         return (r.get("cocok", 1) >= min(2, r.get("kata", 1)) and r.get("kata", 1) > 0) \
             or r.get("cos", 0.0) >= kb.MIN_COS
     rows = [r for r in rows if relevan(r)]
+    # Pasangan tanya-jawab tebakan (tanpa reply) hanya dipakai kalau tidak ada
+    # hasil yang lebih yakin (catatan piket atau pasangan lewat reply).
+    if any(not _tebakan(r) and not _generic(r.get("tindak_lanjut")) for r in rows):
+        rows = [r for r in rows if not _tebakan(r)]
     # Yang paling mirip dulu (makna kalau ada, lalu kata), lalu yang paling sering terjadi.
     rows = sorted(rows, key=lambda r: (-round(r.get("cos", 0.0), 1), -r.get("cocok", 1),
                                        -r.get("jumlah", 1)))
@@ -237,17 +266,44 @@ def template_reply(rows: list[dict], n: int = 2) -> str:
         return (f"Kasus serupa pernah masuk di catatan piket{when}, yaitu {_clean(r['permasalahan'])}, "
                 "tapi tindak lanjutnya tidak dicatat rinci. Jadi perlu dicek manual dulu ya.")
     total = sum(r.get("jumlah", 1) for r in rows)
-    parts = ["Kasus seperti ini sudah beberapa kali masuk di catatan piket." if total > 1
-             else "Kasus seperti ini pernah masuk di catatan piket."]
+    src = _sumber(useful)
+    parts = [f"Kasus seperti ini sudah beberapa kali masuk di {src}." if total > 1
+             else f"Kasus seperti ini pernah masuk di {src}."]
     for i, r in enumerate(useful):
         when = f"Tanggal {_tgl(r)}" if _tgl(r) else "Pernah"
         kali = f" (tercatat {r['jumlah']} kali)" if r.get("jumlah", 1) > 1 else ""
-        p, t = _clean(r["permasalahan"]), _clean(r["tindak_lanjut"])
-        if i == 0:
+        p, t = _clean(r["permasalahan"]), _clean(_short(r["tindak_lanjut"]))
+        if _grup(r):
+            pasti = " (belum pasti, dari obrolan tanpa balas)" if _tebakan(r) else ""
+            lanjut = "juga " if i else ""
+            parts.append(f"{when} {lanjut}pernah ditanyakan di grup soal {p}, "
+                         f"dan jawabannya{pasti}: {t}.")
+        elif i == 0:
             parts.append(f"{when} ada {p}{kali}, dan solusinya {t}.")
         else:
             parts.append(f"{when} juga ada kasus {p}{kali}, tindak lanjutnya {t}.")
     return " ".join(parts)
+
+
+def _grup(r: dict) -> bool:
+    return r.get("sheet_id") == qa.SHEET_ID
+
+
+def _tebakan(r: dict) -> bool:
+    return _grup(r) and r.get("kategori") == qa.KATEGORI_TEBAKAN
+
+
+def _sumber(rows: list[dict]) -> str:
+    g = sum(1 for r in rows if _grup(r))
+    if g == 0:
+        return "catatan piket"
+    return "diskusi grup" if g == len(rows) else "catatan piket dan diskusi grup"
+
+
+def _short(t: str | None, n: int = 350) -> str:
+    """Jawaban grup bisa panjang (beberapa gelembung): potong dan satukan barisnya."""
+    t = "; ".join(x.strip(" .;") for x in (t or "").splitlines() if x.strip())
+    return t if len(t) <= n else t[:n].rsplit(" ", 1)[0] + "…"
 
 
 def answer(cfg: Config, conn: sqlite3.Connection, question: str) -> str:
@@ -275,7 +331,8 @@ def handle(cfg: Config, trig: Trigger, now: datetime) -> str:
             log.error("autoreply: ANTHROPIC_API_KEY belum diset")
             return "gagal"
         try:
-            text = answer(cfg, conn, question_of(cfg, trig.text))
+            question = resolve_question(cfg, conn, trig)
+            text = ASK_REPLY if question is None else answer(cfg, conn, question)
             if len(text) > cfg.send_max_chars:
                 text = text[: cfg.send_max_chars - 1].rstrip() + "…"
             oid = outbox.enqueue_auto(conn, trig.chat_name, text, now,
