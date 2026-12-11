@@ -136,3 +136,45 @@ class TestSearchGuard(Base):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class TestCycle(Base):
+    def run_cycle(self, unread, force=False):
+        visited = []
+
+        class Page:
+            async def evaluate(self, js):
+                assert "unreadChats" in js
+                return unread
+
+        async def visit(page, g):
+            visited.append(g)
+
+        async def nopause(lo, hi):
+            pass
+
+        self.c.visit, self.c.pause = visit, nopause
+        with self.assertLogs("wa_agent", "INFO") as logs:
+            asyncio.run(self.c.cycle(Page(), force=force))
+        return sorted(visited), "\n".join(logs.output)
+
+    def test_belum_pernah_dikunjungi(self):
+        visited, logs = self.run_cycle([])
+        self.assertEqual(visited, ["Grup A", "Grup B"])
+        self.assertIn("2 jatuh tempo", logs)
+
+    def test_badge_dari_judul_mana_pun_di_baris(self):
+        now = self.c.now()
+        col.db.mark_visited(self.c.conn, "Grup A", now)
+        col.db.mark_visited(self.c.conn, "Grup B", now)
+        visited, logs = self.run_cycle(["Budi: tolong cek", "grup b"])
+        self.assertEqual(visited, ["Grup B"])
+        self.assertIn("1 grup ber-badge, 0 jatuh tempo", logs)
+
+    def test_paksa(self):
+        now = self.c.now()
+        col.db.mark_visited(self.c.conn, "Grup A", now)
+        col.db.mark_visited(self.c.conn, "Grup B", now)
+        visited, logs = self.run_cycle([], force=True)
+        self.assertEqual(visited, ["Grup A", "Grup B"])
+        self.assertIn("(paksa)", logs)

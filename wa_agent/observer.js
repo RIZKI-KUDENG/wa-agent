@@ -223,10 +223,9 @@
     unreadChats() {
       return qa(document, "chat_row")
         .filter((row) => q(row, "unread_badge"))
-        .map((row) => {
-          const t = q(row, "chat_row_title");
-          return t ? t.getAttribute("title") : null;
-        })
+        // Satu baris bisa punya beberapa span[title] (nama chat, cuplikan pesan):
+        // kembalikan semuanya supaya nama grup pasti ikut.
+        .flatMap((row) => qa(row, "chat_row_title").map((t) => t.getAttribute("title")))
         .filter(Boolean);
     },
     currentChat: chatName,

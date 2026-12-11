@@ -263,9 +263,13 @@ class Collector:
             await self.clear_search(page)
         log.info("grup dikunjungi: %s, pesan baru tersimpan: %d", group, len(self.visit_new))
 
-    async def cycle(self, page: Page) -> None:
+    async def cycle(self, page: Page, force: bool = False) -> None:
         unread = {t.casefold() for t in await page.evaluate("window.__waAgent.unreadChats()")}
-        targets = [g for g in self.cfg.groups if g.casefold() in unread or self.due_full_visit(g)]
+        badge = [g for g in self.cfg.groups if g.casefold() in unread]
+        due = [g for g in self.cfg.groups if self.due_full_visit(g)]
+        targets = list(self.cfg.groups) if force else sorted(set(badge) | set(due))
+        log.info("putaran: %d grup ber-badge, %d jatuh tempo kunjungan, %d dikunjungi%s",
+                 len(badge), len(due), len(targets), " (paksa)" if force else "")
         random.shuffle(targets)
         for g in targets:
             if self.stop.is_set():
@@ -277,7 +281,7 @@ class Collector:
             log.info("retensi: %d pesan lama dihapus", removed)
         log.info("ringkas hitungan sejak start: %s", self.counts)
 
-    async def run(self, max_runtime_hours: float = 12) -> int:
+    async def run(self, max_runtime_hours: float = 12, once: bool = False) -> int:
         if not self.cfg.groups:
             log.error("collector.groups kosong. Isi allowlist grup dulu di config.")
             return EXIT_BAD_CONFIG
@@ -303,11 +307,18 @@ class Collector:
                     log.error("sesi WA terputus (QR muncul). Perlu login ulang.")
                     await ctx.close()
                     return EXIT_NEED_LOGIN
+                if once:
+                    # Mode uji: kunjungi semua grup allowlist sekali, kirim outbox, lalu keluar.
+                    await self.cycle(page, force=True)
+                    await self.process_outbox(page)
+                    break
                 if self.in_active_hours():
                     try:
                         await self.cycle(page)
                     except Exception:
                         log.exception("putaran gagal; lanjut putaran berikutnya")
+                else:
+                    log.info("di luar jam aktif; menunggu")
                 wait = (self.cfg.poll_minutes + random.uniform(0, self.cfg.jitter_minutes)) * 60
                 until = loop.time() + wait
                 # Sambil menunggu putaran berikutnya, cek outbox tiap ~20 detik.
@@ -355,10 +366,12 @@ async def doctor(cfg: Config, buka: str | None = None) -> int:
         if state == "logged_in":
             unread = await page.evaluate("window.__waAgent.unreadChats()")
             print("chat dengan badge belum dibaca:", len(unread))
-            print("grup allowlist yang terlihat di daftar chat:")
+            unread_set = {t.casefold() for t in unread}
+            print("grup allowlist yang terlihat di daftar chat (dan ada badge belum dibaca?):")
             for g in cfg.groups:
                 n = await page.locator(f"#pane-side span[title={json.dumps(g)}]").count()
-                print(f"  {'ya   ' if n else 'tidak'} {g}")
+                b = "badge" if g.casefold() in unread_set else "-"
+                print(f"  {'ya   ' if n else 'tidak'} {b:5} {g}")
             print("\nkandidat kotak cari / input di luar panel chat:")
             for c in await page.evaluate("window.__waAgent.inputCandidates()"):
                 print("  ", json.dumps(c, ensure_ascii=False))

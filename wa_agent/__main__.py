@@ -20,6 +20,8 @@ def main() -> int:
     lg.add_argument("--headed", action="store_true", help="tampilkan jendela browser (di desktop)")
     co = sub.add_parser("collect", help="jalankan pengumpul")
     co.add_argument("--max-hours", type=float, default=12, help="keluar setelah N jam (systemd restart)")
+    co.add_argument("--sekali", action="store_true",
+                    help="uji: kunjungi semua grup allowlist satu kali lalu keluar")
     dr = sub.add_parser("doctor", help="cek selector DOM (tanpa membuka chat, kecuali --buka)")
     dr.add_argument("--buka", metavar="GRUP", help="buka satu grup allowlist untuk cek selector pesan")
     sub.add_parser("purge", help="hapus pesan lebih tua dari retention_days")
@@ -38,7 +40,7 @@ def main() -> int:
         return 0 if asyncio.run(login(cfg)) else 1
     if args.cmd == "collect":
         from .collector import Collector
-        return asyncio.run(Collector(cfg).run(args.max_hours))
+        return asyncio.run(Collector(cfg).run(args.max_hours, once=args.sekali))
     if args.cmd == "mcp":
         from .mcp_server import run
         return run(cfg, args.http)
