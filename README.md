@@ -335,6 +335,28 @@ Batas: `max_per_day` jawaban per hari (terpisah dari jatah kirim manual), tag
 lebih tua dari `max_age_minutes` tidak dijawab, dan collector hanya aktif di
 `active_hours`.
 
+### Tanya-jawab dari grup (kb.qa_groups)
+
+Grup di `kb.qa_groups` (mis. `["Q&A INAPORTNET"]`, harus juga ada di
+`collector.groups`) jadi sumber tambahan, tanpa AI:
+
+- **Balas (reply)**: pesan yang dikutip = pertanyaan, balasannya = jawaban.
+- **Tanpa Balas**: jawaban dipasangkan dengan pertanyaan terbaru dari orang lain
+  dalam 30 menit sebelumnya, kategori "Diskusi grup (belum pasti)". Dipakai
+  autoreply hanya kalau tidak ada hasil yang lebih yakin; diganti otomatis kalau
+  belakangan ada yang menjawab lewat Balas.
+- Jawaban/pertanyaan yang terpecah ke beberapa gelembung beruntun dari orang yang
+  sama (jeda <= 5 menit) digabung.
+- Dibuang: basa-basi, jawaban terlalu pendek atau berupa pertanyaan balik, tag
+  seperti "@kudeng bantu jawab dong", dan semua jawaban bot. Nama, nomor, email,
+  dan @mention dihapus. Pasangan disimpan di `kb_piket` (`sheet_id = 'wa-qa'`),
+  jadi tidak ikut terhapus retensi pesan. Status per pesan: tabel `kb_qa`.
+
+Tag tanpa isi ("@kudeng bantu jawab dong"): kalau tag-nya me-reply pesan,
+pertanyaannya diambil dari pesan itu. Kalau tidak, dicari mundur 60 menit pesan
+dari orang lain yang mirip pertanyaan (pesan yang terlihat seperti jawaban
+dilewati). Kalau tidak ada yang jelas, bot minta ditag ulang sambil Balas.
+
 ## Uji tanpa WhatsApp
 
 ```bash
