@@ -253,6 +253,37 @@ kalau bocor. Log akses sengaja dimatikan supaya path tidak tercatat.
 Isi pesan grup yang dibaca agen ikut terkirim ke penyedia model (Anthropic).
 Pertimbangkan ini terhadap kebijakan instansi dan UU PDP.
 
+## Jawab otomatis dari catatan piket (autoreply)
+
+Kalau pengirim di `[autoreply] senders` men-tag akun ini di grup allowlist,
+collector mencari kasus serupa di Google Sheets "FORM PIKET" (`[kb] sheets`),
+lalu Claude menyusun jawaban yang langsung dikirim ke grup **tanpa
+persetujuan**. Pesan lain dan tag dari orang lain diabaikan. `kirim_pesan`
+lewat MCP tetap dua langkah.
+
+- Indeks: SQLite FTS5 (BM25) di `wa.db`, tanpa model lokal. Hanya tab harian
+  (nama tab = tanggal) yang diambil; nama dan nomor pelapor tidak disimpan.
+  Sheet diunduh ulang tiap `refresh_hours` oleh collector.
+- Sheet harus dishare "Siapa saja yang punya link: Viewer".
+- Butuh `[send] enabled = true` dan `ANTHROPIC_API_KEY`:
+
+```bash
+echo 'ANTHROPIC_API_KEY=sk-ant-...' | sudo tee /etc/wa-agent/secrets.env >/dev/null
+sudo chmod 600 /etc/wa-agent/secrets.env
+```
+
+Uji tanpa mengirim apa pun:
+
+```bash
+wa-agent kb-sync
+wa-agent kb-cari "double billing"
+wa-agent jawab "@kudeng billing sudah bayar tapi belum lunas"
+```
+
+Batas: `max_per_day` jawaban per hari (terpisah dari jatah kirim manual), tag
+lebih tua dari `max_age_minutes` tidak dijawab, dan collector hanya aktif di
+`active_hours`.
+
 ## Uji tanpa WhatsApp
 
 ```bash

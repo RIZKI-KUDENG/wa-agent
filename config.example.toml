@@ -71,3 +71,32 @@ port = 8765
 path = ""
 # Domain publik yang diarahkan ke server ini, misal "wa.contoh.id".
 allowed_hosts = []
+
+[kb]
+# Basis pengetahuan: Google Sheets "FORM PIKET" (link atau ID, satu per bulan).
+# Share tiap sheet "Siapa saja yang punya link: Viewer" supaya bisa diunduh.
+# Tab harian (nama tab = tanggal, mis. "05.01.2026") diindeks; nama/nomor
+# pelapor tidak disimpan. Uji: wa-agent kb-sync, wa-agent kb-cari "double billing".
+sheets = []
+# Unduh ulang tiap N jam (dikerjakan collector di latar).
+refresh_hours = 6
+
+[autoreply]
+# Jawab otomatis TANPA persetujuan, hanya kalau pengirim di `senders` men-tag
+# akun ini (`mention`) di grup allowlist. Butuh [send] enabled = true dan
+# ANTHROPIC_API_KEY di environment (systemd: /etc/wa-agent/secrets.env).
+enabled = false
+# Nama pengirim persis seperti di WA Web (nama kontak tersimpan).
+senders = ["Rizki Arya"]
+# Teks tag yang menandakan akun ini disebut, mis. "@kudeng" atau "@62812...".
+# Kalau belum tahu bentuknya: log collector mencatat tag yang tidak cocok.
+mention = ["@kudeng"]
+# Kosong = semua grup di collector.groups.
+groups = []
+# Tag yang lebih tua dari ini (misal terbaca saat scroll) tidak dijawab.
+max_age_minutes = 30
+max_per_day = 30
+model = "claude-opus-5-5"
+effort = "medium"
+# Jumlah kasus mirip yang diberikan ke model.
+top_k = 12
