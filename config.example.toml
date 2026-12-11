@@ -41,3 +41,27 @@ dup_window_hours = 24
 date_order = "DMY"
 # Tambahan kata "basa-basi" yang ikut dibuang (huruf kecil).
 extra_noise_words = []
+
+[send]
+# Kirim pesan ke grup allowlist, HANYA setelah usulan agen kamu setujui.
+# Mati secara default.
+enabled = false
+# Batas pesan disetujui per hari, dan jeda minimal antar kirim (detik).
+max_per_day = 10
+min_gap_seconds = 60
+# Token persetujuan berlaku N menit sejak usulan dibuat.
+token_ttl_minutes = 10
+# Pesan disetujui yang belum terkirim dalam N menit dibatalkan otomatis.
+approved_ttl_minutes = 30
+max_chars = 2000
+
+[mcp]
+# Mode HTTP (custom connector claude.ai). Server hanya mendengar di localhost;
+# HTTPS dan domain diurus reverse proxy (Caddy).
+host = "127.0.0.1"
+port = 8765
+# WAJIB untuk mode HTTP: path rahasia panjang, berfungsi seperti password.
+# Buat dengan: python3 -c "import secrets; print('/' + secrets.token_urlsafe(32))"
+path = ""
+# Domain publik yang diarahkan ke server ini, misal "wa.contoh.id".
+allowed_hosts = []

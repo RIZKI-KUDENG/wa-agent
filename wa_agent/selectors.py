@@ -33,6 +33,11 @@ SELECTORS: dict[str, list[str]] = {
         "div[contenteditable='true'][data-tab='3']",
         "#side div[contenteditable='true'][role='textbox']",
     ],
+    # Kolom tulis pesan (hanya dipakai untuk pesan outbox yang sudah disetujui).
+    "composer": [
+        "#main footer div[contenteditable='true'][role='textbox']",
+        "#main footer div[contenteditable='true']",
+    ],
     # Panel percakapan yang sedang terbuka.
     "main": ["#main"],
     # Nama chat di header panel percakapan.

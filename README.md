@@ -5,8 +5,10 @@ kamu izinkan, menyaring basa-basi, lalu menyimpannya ke SQLite. Ringkasan LLM
 dan bot Telegram adalah langkah berikutnya; kolom `summarized_at` sudah
 disiapkan untuk itu.
 
-**Tidak ada fungsi kirim pesan.** Interaksi dengan halaman hanya klik baris
-chat, kotak cari, scroll, dan tombol Escape.
+Secara default **tidak ada pesan yang dikirim.** Interaksi dengan halaman
+hanya klik baris chat, kotak cari, scroll, dan tombol Escape. Fitur kirim
+(`[send] enabled = true`) hanya mengirim pesan yang diusulkan agen lewat MCP
+lalu kamu setujui, satu per satu. Lihat bagian MCP di bawah.
 
 Kenapa Python: Playwright Python sudah matang, `sqlite3` dan `tomllib` ada di
 stdlib (dependensi cuma Playwright), dan job ringkasan LLM nanti juga paling
@@ -21,9 +23,11 @@ gampang ditulis di Python.
 | `wa_agent/filters.py` | Parsing `data-id`/waktu/pengirim + filter basa-basi |
 | `wa_agent/db.py` | Skema SQLite, simpan + dedup, retensi |
 | `wa_agent/browser.py` | Buka Chromium dengan profil permanen, login QR |
-| `wa_agent/collector.py` | Loop pengumpul dan perintah `doctor` |
+| `wa_agent/collector.py` | Loop pengumpul, kirim pesan outbox, perintah `doctor` |
+| `wa_agent/outbox.py` | Antrean pesan keluar: usulan, persetujuan, batas kirim |
+| `wa_agent/mcp_server.py` | MCP server (stdio dan HTTP untuk custom connector) |
 | `config.example.toml` | Contoh konfigurasi |
-| `systemd/` | Service collector + timer retensi harian |
+| `systemd/` | Service collector, MCP HTTP, dan timer retensi harian |
 | `tests/` | Uji filter, SQLite, collector, dan observer.js (tanpa WhatsApp) |
 
 ## Setup di Ubuntu minimal (tanpa Docker)
@@ -133,7 +137,7 @@ restart).
   tempat bersama. Untuk mencabut akses: HP > Perangkat tertaut > keluarkan.
 - SSH pakai key saja (`PasswordAuthentication no`), matikan login root,
   `ufw default deny incoming` lalu izinkan SSH saja. Collector tidak butuh
-  port terbuka.
+  port terbuka. Port 80/443 hanya dibuka kalau memakai custom connector.
 - Aktifkan `unattended-upgrades` untuk patch keamanan.
 - DB dan profil hanya bisa dibaca user `waagent` (mode 600/700). SQLite
   memakai `secure_delete`, jadi pesan yang kena retensi ditimpa, bukan
@@ -143,15 +147,92 @@ restart).
   dikirim ke layanan lain di luar job ringkasan, dan pertimbangkan memberi
   tahu admin grup.
 
+## MCP: agen membaca dan mengusulkan pesan
+
+Tool yang tersedia:
+
+| Tool | Fungsi |
+|---|---|
+| `daftar_grup` | Grup allowlist, jumlah pesan, yang belum diringkas |
+| `baca_pesan` | Pesan per grup/rentang waktu, bisa hanya yang belum diringkas |
+| `cari_pesan` | Cari kata/frasa |
+| `statistik` | Hitungan per grup dan yang dibuang filter |
+| `tandai_diringkas` | Isi `summarized_at` (hanya DB, tidak menyentuh WA) |
+| `kirim_pesan` | Usulkan lalu setujui pesan ke grup allowlist |
+| `status_pesan`, `batalkan_pesan` | Pantau atau batalkan usulan |
+
+### Cara kirim bekerja
+
+1. Agen memanggil `kirim_pesan(grup, teks)`. Pesan masuk outbox berstatus
+   `menunggu` dan agen mendapat token.
+2. Agen wajib menunjukkan teksnya ke kamu dan menunggu jawaban setuju.
+   Setelah itu baru ia memanggil `kirim_pesan` lagi dengan token **dan teks
+   yang sama persis**. Teks beda, token salah, atau lewat 10 menit: ditolak.
+3. Collector mengecek outbox tiap ~20 detik. Sebelum mengetik, ia memastikan
+   chat yang terbuka benar grup tujuan (dicek dari `chat_id`), kolom tulis
+   kosong (draf kamu tidak ikut terkirim), dan teks yang terketik sama.
+   Setelah Enter, ia memastikan pesan muncul di chat.
+4. Tidak ada kirim ulang otomatis. Kalau tidak terverifikasi, status `gagal`
+   dan kamu cek manual di HP.
+
+Batas: hanya grup allowlist yang sudah pernah dibuka collector, maksimal
+10 pesan per hari, jeda minimal 60 detik (atur di `[send]`). Chat pribadi
+tidak bisa dikirimi.
+
+**Penting:** persetujuan yang sebenarnya ada di client. Set tool
+`kirim_pesan` ke "selalu minta izin" atau "needs approval", jangan "always
+allow". Token di langkah 2 mencegah agen mengubah teks setelah kamu setuju,
+tapi tidak bisa mencegah agen yang dibiarkan menyetujui sendiri.
+
+### Pakai lewat SSH (Claude Code / Claude Desktop)
+
+```bash
+claude mcp add wa-agent -- ssh vps sudo -u waagent /opt/wa-agent/venv/bin/python \
+  -m wa_agent -c /etc/wa-agent/config.toml mcp
+```
+
+Tidak perlu port terbuka. Untuk Claude Desktop, isi perintah yang sama di
+`claude_desktop_config.json`.
+
+### Custom connector di claude.ai
+
+claude.ai menghubungi server dari internet, jadi butuh domain dan HTTPS.
+
+1. Buat path rahasia, isi `[mcp] path` dan `allowed_hosts = ["wa.domainmu.id"]`:
+   ```bash
+   python3 -c "import secrets; print('/' + secrets.token_urlsafe(32))"
+   ```
+2. Jalankan service MCP (hanya mendengar di 127.0.0.1:8765):
+   ```bash
+   sudo cp systemd/wa-agent-mcp.service /etc/systemd/system/
+   sudo systemctl daemon-reload && sudo systemctl enable --now wa-agent-mcp
+   ```
+3. Pasang Caddy untuk HTTPS otomatis. Isi `/etc/caddy/Caddyfile`:
+   ```
+   wa.domainmu.id {
+       reverse_proxy 127.0.0.1:8765
+   }
+   ```
+   Lalu `sudo ufw allow 80,443/tcp && sudo systemctl reload caddy`.
+4. Di claude.ai: Settings > Connectors > Add custom connector, URL
+   `https://wa.domainmu.id/<path-rahasia>`. Lalu atur izin tool
+   `kirim_pesan` supaya selalu minta persetujuan.
+
+URL lengkap itu setara password: siapa pun yang tahu bisa membaca pesan dan
+mengusulkan kiriman. Jangan dibagikan. Ganti path (dan restart service)
+kalau bocor. Log akses sengaja dimatikan supaya path tidak tercatat.
+
+Isi pesan grup yang dibaca agen ikut terkirim ke penyedia model (Anthropic).
+Pertimbangkan ini terhadap kebijakan instansi dan UU PDP.
+
 ## Uji tanpa WhatsApp
 
 ```bash
-python3 -m unittest discover -s tests -t .       # filter, parsing, SQLite, collector
+python3 -m unittest discover -s tests -t .       # filter, SQLite, collector, outbox, MCP
 npm i jsdom && node tests/test_observer.mjs      # observer.js di DOM tiruan
 ```
 
 ## Langkah berikutnya
 
-Job ringkasan: ambil `SELECT ... FROM messages WHERE summarized_at IS NULL`,
-kelompokkan per grup, rangkum dengan LLM, kirim ke Telegram, lalu isi
-`summarized_at`.
+Ringkasan bisa langsung lewat agen: `baca_pesan(hanya_belum_diringkas=true)`,
+rangkum, lalu `tandai_diringkas`.

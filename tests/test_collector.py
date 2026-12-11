@@ -30,6 +30,9 @@ class Base(unittest.TestCase):
     def setUp(self):
         self.c = col.Collector(make_cfg())
 
+    def tearDown(self):
+        self.c.conn.close()
+
     def rows(self):
         return self.c.conn.execute(
             "SELECT chat_id, chat_name FROM messages ORDER BY id").fetchall()

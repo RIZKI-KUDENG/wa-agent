@@ -93,4 +93,13 @@ assert.equal(w.__waAgent.focusOutsideChat(), true);
 
 // daftar chat belum dibaca
 assert.deepEqual([...w.__waAgent.unreadChats()], ["Grup Kantor"]);
+// helper kirim: kolom tulis dan verifikasi pesan keluar
+assert.equal(w.__waAgent.inComposer(w.document.getElementById("tulis")), true);
+assert.equal(w.__waAgent.inComposer(w.document.getElementById("cari")), false);
+assert.equal(w.__waAgent.lastOutgoingText(G), null);
+list.insertAdjacentHTML("beforeend",
+  `<div data-id="true_${G}_Z1_6281@c.us"><div class="copyable-text" data-pre-plain-text="[11.00, 11/12/2026] Saya: ">` +
+  `<span class="selectable-text">Siap, saya kirim <img alt="🙏"></span></div></div>`);
+assert.equal(w.__waAgent.lastOutgoingText(G), "Siap, saya kirim 🙏");
+assert.equal(w.__waAgent.lastOutgoingText("lain@g.us"), null);
 console.log("observer.js: semua uji lolos");

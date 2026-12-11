@@ -26,6 +26,18 @@ class Config:
     dup_window_hours: int
     date_order: str
     extra_noise_words: set[str] = field(default_factory=set)
+    # [send]
+    send_enabled: bool = False
+    send_max_per_day: int = 10
+    send_min_gap_seconds: float = 60
+    send_token_ttl_minutes: float = 10
+    send_approved_ttl_minutes: float = 30
+    send_max_chars: int = 2000
+    # [mcp]
+    mcp_host: str = "127.0.0.1"
+    mcp_port: int = 8765
+    mcp_path: str = ""
+    mcp_allowed_hosts: list[str] = field(default_factory=list)
 
     @property
     def allowed(self) -> set[str]:
@@ -43,6 +55,7 @@ def load(path: str) -> Config:
     with open(path, "rb") as f:
         d = tomllib.load(f)
     b, s, c, fl = d.get("browser", {}), d.get("storage", {}), d.get("collector", {}), d.get("filter", {})
+    se, m = d.get("send", {}), d.get("mcp", {})
     start, end = _parse_hours(c.get("active_hours"))
     groups = [g.strip() for g in c.get("groups", []) if g.strip()]
     return Config(
@@ -64,4 +77,14 @@ def load(path: str) -> Config:
         dup_window_hours=int(fl.get("dup_window_hours", 24)),
         date_order=fl.get("date_order", "DMY"),
         extra_noise_words={w.lower() for w in fl.get("extra_noise_words", [])},
+        send_enabled=bool(se.get("enabled", False)),
+        send_max_per_day=int(se.get("max_per_day", 10)),
+        send_min_gap_seconds=float(se.get("min_gap_seconds", 60)),
+        send_token_ttl_minutes=float(se.get("token_ttl_minutes", 10)),
+        send_approved_ttl_minutes=float(se.get("approved_ttl_minutes", 30)),
+        send_max_chars=int(se.get("max_chars", 2000)),
+        mcp_host=m.get("host", "127.0.0.1"),
+        mcp_port=int(m.get("port", 8765)),
+        mcp_path=m.get("path", ""),
+        mcp_allowed_hosts=list(m.get("allowed_hosts", [])),
     )

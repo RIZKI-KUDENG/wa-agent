@@ -1,4 +1,4 @@
-"""CLI: python -m wa_agent -c config.toml {login,collect,doctor,purge,stats}"""
+"""CLI: python -m wa_agent -c config.toml {login,collect,doctor,purge,stats,mcp}"""
 from __future__ import annotations
 
 import argparse
@@ -23,6 +23,8 @@ def main() -> int:
     sub.add_parser("doctor", help="cek selector DOM tanpa membuka chat")
     sub.add_parser("purge", help="hapus pesan lebih tua dari retention_days")
     sub.add_parser("stats", help="jumlah pesan per grup dan yang dibuang")
+    mc = sub.add_parser("mcp", help="jalankan MCP server (stdio, atau --http untuk custom connector)")
+    mc.add_argument("--http", action="store_true", help="Streamable HTTP di [mcp] host:port")
     args = ap.parse_args()
 
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(message)s")
@@ -36,6 +38,9 @@ def main() -> int:
     if args.cmd == "collect":
         from .collector import Collector
         return asyncio.run(Collector(cfg).run(args.max_hours))
+    if args.cmd == "mcp":
+        from .mcp_server import run
+        return run(cfg, args.http)
     if args.cmd == "doctor":
         from .collector import doctor
         return asyncio.run(doctor(cfg))
