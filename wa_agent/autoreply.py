@@ -17,7 +17,7 @@ import unicodedata
 from dataclasses import dataclass
 from datetime import datetime, timedelta
 
-from . import kb, outbox
+from . import kamus, kb, outbox
 from .config import Config
 
 log = logging.getLogger("wa_agent")
@@ -184,7 +184,7 @@ GENERIC = {
 
 
 def _clean(t: str | None) -> str:
-    t = " ".join((t or "").split()).strip(" .,;:-")
+    t = " ".join(kamus.perbaiki(t).split()).strip(" .,;:-")
     # Huruf pertama kecil supaya enak di tengah kalimat, kecuali singkatan (PMKU, SPB).
     if t and not (len(t) > 1 and t[:2].isupper()):
         t = t[0].lower() + t[1:]
@@ -192,7 +192,7 @@ def _clean(t: str | None) -> str:
 
 
 def _generic(t: str | None) -> bool:
-    k = " ".join((t or "").casefold().split()).strip(" .,;:-")
+    k = " ".join(kamus.perbaiki(t).casefold().split()).strip(" .,;:-")
     if k in GENERIC or len(k) < 6:
         return True
     # "dikonfirmasikan kembali", "diarahkan ya": kata umum + 1 kata tambahan.
