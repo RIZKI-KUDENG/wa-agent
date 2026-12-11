@@ -266,7 +266,11 @@ lewat MCP tetap dua langkah.
 - Indeks: SQLite FTS5 (BM25) di `wa.db`, tanpa model lokal. Hanya tab harian
   (nama tab = tanggal) yang diambil; nama dan nomor pelapor tidak disimpan.
   Sheet diunduh ulang tiap `refresh_hours` oleh collector.
-- Sheet harus dishare "Siapa saja yang punya link: Viewer".
+- Akses sheet tanpa membuat publik: buat service account di Google Cloud
+  (aktifkan Google Drive API), share tiap sheet ke email service account
+  sebagai Viewer, simpan kunci JSON-nya di server, lalu isi
+  `[kb] service_account_file`. Tanpa itu sheet harus dishare lewat link.
+- `wa-agent kb-impor <link/ID> file.xlsx` mengimpor file unduhan manual.
 - Butuh `[send] enabled = true`. Mode `claude` juga butuh `ANTHROPIC_API_KEY`:
 
 ```bash

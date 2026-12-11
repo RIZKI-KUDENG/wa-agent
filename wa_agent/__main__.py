@@ -69,7 +69,7 @@ def main() -> int:
         if not cfg.kb_sheets:
             print("[kb] sheets kosong di config")
             return 3
-        res = kb.sync(conn, cfg.kb_sheets, now)
+        res = kb.sync(conn, cfg.kb_sheets, now, fetch=kb.fetcher(cfg.kb_service_account_file))
         print(json.dumps(res, indent=2, ensure_ascii=False))
         return 1 if any(v.startswith("gagal") for v in res.values()) else 0
     elif args.cmd == "kb-impor":

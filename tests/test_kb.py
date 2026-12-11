@@ -99,3 +99,53 @@ class TestTabDate(unittest.TestCase):
                            ("110826", "2026-08-11"), ("5-1-26", "2026-01-05"),
                            ("ALL DATA JUNI", None), ("31.02.2026", None)]:
             self.assertEqual(kb.tab_date(name), want, name)
+
+
+class TestServiceAccount(unittest.TestCase):
+    def test_token_dan_export(self):
+        import json
+        import os
+        import tempfile
+        from unittest import mock
+
+        import jwt
+        from cryptography.hazmat.primitives import serialization
+        from cryptography.hazmat.primitives.asymmetric import rsa
+
+        key = rsa.generate_private_key(public_exponent=65537, key_size=2048)
+        pem = key.private_bytes(serialization.Encoding.PEM, serialization.PrivateFormat.PKCS8,
+                                serialization.NoEncryption()).decode()
+        with tempfile.TemporaryDirectory() as d:
+            path = os.path.join(d, "sa.json")
+            with open(path, "w") as f:
+                json.dump({"client_email": "bot@x.iam.gserviceaccount.com", "private_key": pem,
+                           "token_uri": "https://oauth2.googleapis.com/token"}, f)
+            calls = []
+
+            class Resp(io.BytesIO):
+                def __enter__(self):
+                    return self
+
+                def __exit__(self, *a):
+                    return False
+
+            def fake_urlopen(req, timeout=None):
+                calls.append(req)
+                if req.full_url.endswith("/token"):
+                    claims = jwt.decode(dict(p.split("=", 1) for p in req.data.decode().split("&"))
+                                        ["assertion"], key.public_key(), algorithms=["RS256"],
+                                        audience="https://oauth2.googleapis.com/token")
+                    self.assertIn("drive.readonly", claims["scope"])
+                    return Resp(json.dumps({"access_token": "tok", "expires_in": 3600}).encode())
+                self.assertEqual(req.headers["Authorization"], "Bearer tok")
+                if "fields=mimeType" in req.full_url:
+                    return Resp(b'{"mimeType": "application/vnd.google-apps.spreadsheet"}')
+                self.assertIn("/export?mimeType=", req.full_url)
+                return Resp(XLSX)
+
+            with mock.patch("urllib.request.urlopen", fake_urlopen):
+                c = db.connect(":memory:")
+                res = kb.sync(c, ["1QsMBN1cp1VE5hVFp0qjLgDesZl6ciZnYSiJlHB0l7zM"] * 2, NOW,
+                              fetch=kb.fetcher(path))
+            self.assertEqual(list(res.values()), ["2 kasus"])
+            self.assertEqual(sum(r.full_url.endswith("/token") for r in calls), 1)  # token di-cache

@@ -110,7 +110,8 @@ class Collector:
         def work():
             conn = db.connect(self.cfg.db_path)
             try:
-                return kb.sync(conn, self.cfg.kb_sheets, self.now())
+                return kb.sync(conn, self.cfg.kb_sheets, self.now(),
+                               fetch=kb.fetcher(self.cfg.kb_service_account_file))
             finally:
                 conn.close()
         try:

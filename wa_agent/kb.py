@@ -113,6 +113,80 @@ def download_xlsx(sid: str, timeout: float = 60) -> bytes:
     return data
 
 
+XLSX_MIME = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
+DRIVE_SCOPE = "https://www.googleapis.com/auth/drive.readonly"
+
+
+class ServiceAccount:
+    """Akses Drive dengan service account Google (sheet cukup dishare ke email SA
+    sebagai Viewer, tidak perlu publik). Token di-cache sampai hampir kedaluwarsa."""
+
+    def __init__(self, path: str):
+        import json
+        with open(path) as f:
+            info = json.load(f)
+        self.email = info["client_email"]
+        self.key = info["private_key"]
+        self.token_uri = info.get("token_uri", "https://oauth2.googleapis.com/token")
+        self._token: str | None = None
+        self._exp = 0.0
+
+    def token(self) -> str:
+        import json
+        import time
+        import urllib.parse
+
+        import jwt  # PyJWT[crypto]
+
+        now = time.time()
+        if self._token and now < self._exp - 60:
+            return self._token
+        assertion = jwt.encode(
+            {"iss": self.email, "scope": DRIVE_SCOPE, "aud": self.token_uri,
+             "iat": int(now), "exp": int(now) + 3600},
+            self.key, algorithm="RS256")
+        body = urllib.parse.urlencode({
+            "grant_type": "urn:ietf:params:oauth:grant-type:jwt-bearer",
+            "assertion": assertion}).encode()
+        with urllib.request.urlopen(urllib.request.Request(self.token_uri, data=body),
+                                    timeout=30) as r:
+            d = json.load(r)
+        self._token, self._exp = d["access_token"], now + float(d.get("expires_in", 3600))
+        return self._token
+
+    def _get(self, url: str, timeout: float) -> bytes:
+        req = urllib.request.Request(url, headers={"Authorization": f"Bearer {self.token()}"})
+        try:
+            with urllib.request.urlopen(req, timeout=timeout) as r:
+                return r.read()
+        except urllib.error.HTTPError as e:
+            if e.code in (403, 404):
+                raise PermissionError(
+                    f"service account {self.email} belum diberi akses Viewer ke sheet ini") from e
+            raise
+
+    def download_xlsx(self, sid: str, timeout: float = 60) -> bytes:
+        import json
+        import urllib.parse
+        base = f"https://www.googleapis.com/drive/v3/files/{sid}"
+        meta = json.loads(self._get(base + "?fields=mimeType&supportsAllDrives=true", timeout))
+        if meta.get("mimeType") == "application/vnd.google-apps.spreadsheet":
+            url = base + "/export?mimeType=" + urllib.parse.quote(XLSX_MIME)
+        else:  # file .xlsx yang diunggah ke Drive
+            url = base + "?alt=media&supportsAllDrives=true"
+        data = self._get(url, timeout)
+        if not data.startswith(b"PK"):
+            raise ValueError("isi file bukan xlsx")
+        return data
+
+
+def fetcher(service_account_file: str | None):
+    """Fungsi unduh untuk sync(): lewat service account kalau diset, kalau tidak link publik."""
+    if service_account_file:
+        return ServiceAccount(service_account_file).download_xlsx
+    return download_xlsx
+
+
 def _col_index(letters: str) -> int:
     n = 0
     for ch in letters:
