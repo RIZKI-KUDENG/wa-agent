@@ -1,6 +1,7 @@
 """Baca config.toml (stdlib tomllib, Python 3.11+)."""
 from __future__ import annotations
 
+import os
 import tomllib
 from dataclasses import dataclass, field
 from datetime import time
@@ -60,13 +61,20 @@ def load(path: str) -> Config:
     b, s, c, fl = d.get("browser", {}), d.get("storage", {}), d.get("collector", {}), d.get("filter", {})
     se, m = d.get("send", {}), d.get("mcp", {})
     start, end = _parse_hours(c.get("active_hours"))
+    base = os.path.dirname(os.path.abspath(path))
+
+    def loc(v: str) -> str:
+        # Path relatif dihitung dari folder config, bukan folder tempat perintah
+        # dijalankan (MCP client menjalankan server dari folder lain).
+        return v if os.path.isabs(v) else os.path.normpath(os.path.join(base, v))
+
     groups = [g.strip() for g in c.get("groups", []) if g.strip()]
     return Config(
-        profile_dir=b.get("profile_dir", "/var/lib/wa-agent/profile"),
+        profile_dir=loc(b.get("profile_dir", "/var/lib/wa-agent/profile")),
         headless=bool(b.get("headless", True)),
         user_agent=b.get("user_agent", ""),
-        qr_path=b.get("qr_path", "/var/lib/wa-agent/qr.png"),
-        db_path=s.get("db_path", "/var/lib/wa-agent/wa.db"),
+        qr_path=loc(b.get("qr_path", "/var/lib/wa-agent/qr.png")),
+        db_path=loc(s.get("db_path", "/var/lib/wa-agent/wa.db")) if s.get("db_path") != ":memory:" else ":memory:",
         retention_days=int(s.get("retention_days", 14)),
         groups=groups,
         poll_minutes=float(c.get("poll_minutes", 15)),

@@ -37,9 +37,9 @@ sudo apt update && sudo apt install -y python3-venv
 sudo useradd --system --create-home --home-dir /var/lib/wa-agent --shell /usr/sbin/nologin waagent
 sudo chmod 700 /var/lib/wa-agent
 sudo mkdir -p /opt/wa-agent /etc/wa-agent
-sudo cp -r wa_agent requirements.txt /opt/wa-agent/
+sudo cp -r wa_agent pyproject.toml requirements.txt /opt/wa-agent/
 sudo python3 -m venv /opt/wa-agent/venv
-sudo /opt/wa-agent/venv/bin/pip install -r /opt/wa-agent/requirements.txt
+sudo /opt/wa-agent/venv/bin/pip install /opt/wa-agent   # memasang perintah wa-agent
 # hanya chromium-headless-shell, plus library sistem yang dibutuhkan
 sudo PLAYWRIGHT_BROWSERS_PATH=/opt/wa-agent/browsers \
   /opt/wa-agent/venv/bin/playwright install --with-deps --only-shell chromium
@@ -199,11 +199,24 @@ tidak bisa dikirimi.
 allow". Token di langkah 2 mencegah agen mengubah teks setelah kamu setuju,
 tapi tidak bisa mencegah agen yang dibiarkan menyetujui sendiri.
 
+### Pakai di laptop (Claude Code)
+
+Pasang project sebagai paket supaya perintah `wa-agent` bisa dipanggil dari
+folder mana pun, lalu daftarkan (ganti path sesuai lokasi project):
+
+```bash
+.venv/bin/pip install -e .
+claude mcp add wa-agent -- /path/ke/wa-agent/.venv/bin/wa-agent -c /path/ke/wa-agent/config.toml mcp
+```
+
+Path relatif di config (`data/wa.db`) dihitung dari folder config, jadi
+aman walau Claude Code menjalankan server dari folder lain.
+
 ### Pakai lewat SSH (Claude Code / Claude Desktop)
 
 ```bash
-claude mcp add wa-agent -- ssh vps sudo -u waagent /opt/wa-agent/venv/bin/python \
-  -m wa_agent -c /etc/wa-agent/config.toml mcp
+claude mcp add wa-agent -- ssh vps sudo -u waagent /opt/wa-agent/venv/bin/wa-agent \
+  -c /etc/wa-agent/config.toml mcp
 ```
 
 Tidak perlu port terbuka. Untuk Claude Desktop, isi perintah yang sama di

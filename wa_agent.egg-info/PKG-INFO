@@ -1,0 +1,9 @@
+Metadata-Version: 2.4
+Name: wa-agent
+Version: 0.1.0
+Summary: Pengumpul grup WhatsApp kerja (WA Web + Playwright) dengan MCP server
+Requires-Python: >=3.11
+Requires-Dist: playwright>=1.49
+Requires-Dist: mcp<3,>=2.3
+Provides-Extra: qr
+Requires-Dist: qrcode>=7.4; extra == "qr"

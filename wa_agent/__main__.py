@@ -57,5 +57,9 @@ def main() -> int:
     return 0
 
 
-if __name__ == "__main__":
+def main_exit() -> None:
     sys.exit(main())
+
+
+if __name__ == "__main__":
+    main_exit()
