@@ -371,6 +371,10 @@
           pre_text: copy ? copy.getAttribute("data-pre-plain-text") : null,
           panjang_teks: tEl ? textOf(tEl).trim().length : null,
           ada_media: !!q(node, "media"),
+          jam: (() => {
+            const m = node.querySelector("[data-testid='msg-meta'] span[dir='auto']");
+            return m ? m.textContent.trim().slice(0, 8) : null;
+          })(),
           dari_saya: fromMe(node),
           ikon: iconsOf(node).filter((i) => /^(tail|msg-)/.test(i)),
         };

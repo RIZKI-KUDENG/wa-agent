@@ -60,7 +60,14 @@ SELECTORS: dict[str, list[str]] = {
     # Teks pesan di dalam pembungkus.
     "text": ["span.selectable-text", "span[dir='ltr']", "span[dir='auto']"],
     # Penanda media (gambar, video, voice note, dokumen, stiker).
+    # Urutan tidak penting: dipakai untuk "ada atau tidak".
     "media": [
+        "[data-testid='video-content']",
+        "[data-testid='image-thumb']",
+        "[data-testid='document-thumb']",
+        "[data-testid='sticker-container']",
+        "[data-testid*='audio' i]",
+        "[data-testid*='ptt' i]",
         "img[src^='blob:']",
         "video",
         "[data-icon='audio-play']",
