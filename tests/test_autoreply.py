@@ -19,6 +19,7 @@ def cfg():
     c.autoreply_max_age_minutes = 30
     c.autoreply_max_per_day = 2
     c.send_max_chars = 2000
+    c.autoreply_mode = "claude"
     return c
 
 
@@ -95,3 +96,19 @@ class TestHandle(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class TestTemplate(unittest.TestCase):
+    def test_template(self):
+        rows = [
+            {"tanggal": "2026-06-06", "permasalahan": "endorse PMKU error", "tindak_lanjut": "cek",
+             "jumlah": 1, "cocok": 2, "kata": 2},
+            {"tanggal": "2026-06-30", "permasalahan": "error endorse pmku", "tindak_lanjut": "NIB disesuaikan",
+             "jumlah": 56, "cocok": 2, "kata": 2},
+            {"tanggal": "2026-03-01", "permasalahan": "cuaca buruk", "tindak_lanjut": "x",
+             "jumlah": 1, "cocok": 1, "kata": 2},
+        ]
+        txt = autoreply.template_reply(rows)
+        self.assertTrue(txt.splitlines()[1].startswith("1. (30/06) error endorse pmku (56x)"))
+        self.assertNotIn("cuaca", txt)
+        self.assertIn("Belum ada kasus serupa", autoreply.template_reply(rows[2:]))

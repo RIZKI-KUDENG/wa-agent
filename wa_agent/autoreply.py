@@ -1,7 +1,8 @@
 """Jawab otomatis saat pengirim tertentu men-tag akun ini di grup allowlist.
 
 Alur: collector menyimpan pesan -> is_trigger() -> (thread) cari kasus mirip di
-kb_piket -> Claude menyusun jawaban -> masuk outbox langsung berstatus
+kb_piket -> jawaban (mode "template": kasus paling mirip apa adanya, tanpa AI;
+mode "claude": dirangkum Claude API) -> masuk outbox langsung berstatus
 'disetujui' (tanpa langkah persetujuan) -> collector mengirim seperti biasa.
 
 Hanya pemicu ini yang melewati persetujuan. kirim_pesan lewat MCP tetap dua langkah.
@@ -171,9 +172,30 @@ def ask_claude(cfg: Config, question: str, rows: list[dict]) -> str:
     return text
 
 
+def template_reply(rows: list[dict], n: int = 3) -> str:
+    """Jawaban tanpa AI: kasus paling mirip apa adanya dari catatan piket.
+    Kasus yang hanya cocok satu kata (dari pertanyaan yang lebih panjang) dibuang."""
+    rows = [r for r in rows if r.get("cocok", 1) >= min(2, r.get("kata", 1))]
+    # Paling banyak kata cocok dulu, lalu yang paling sering terjadi (urutan BM25 dipertahankan).
+    rows = sorted(rows, key=lambda r: (-r.get("cocok", 1), -r.get("jumlah", 1)))
+    if not rows:
+        return "Belum ada kasus serupa di catatan piket. Perlu dicek manual."
+    lines = ["Dari catatan piket, kasus serupa:"]
+    for i, r in enumerate(rows[:n], 1):
+        tgl = ""
+        if r.get("tanggal"):
+            y, m, d = r["tanggal"].split("-")
+            tgl = f"({d}/{m}) "
+        extra = f" ({r['jumlah']}x)" if r.get("jumlah", 1) > 1 else ""
+        lines.append(f"{i}. {tgl}{r['permasalahan']}{extra}\n   → {r['tindak_lanjut'] or '-'}")
+    return "\n".join(lines)
+
+
 def answer(cfg: Config, conn: sqlite3.Connection, question: str) -> str:
     rows = kb.search(conn, question, cfg.autoreply_top_k)
-    return ask_claude(cfg, question, rows)
+    if cfg.autoreply_mode == "claude":
+        return ask_claude(cfg, question, rows)
+    return template_reply(rows)
 
 
 def handle(cfg: Config, trig: Trigger, now: datetime) -> str:
@@ -188,7 +210,7 @@ def handle(cfg: Config, trig: Trigger, now: datetime) -> str:
             _set(conn, trig.msg_id, "dilewati", f"batas {cfg.autoreply_max_per_day}/hari")
             log.warning("autoreply: batas harian tercapai, %s dilewati", trig.msg_id)
             return "dilewati"
-        if not os.environ.get("ANTHROPIC_API_KEY"):
+        if cfg.autoreply_mode == "claude" and not os.environ.get("ANTHROPIC_API_KEY"):
             _set(conn, trig.msg_id, "gagal", "ANTHROPIC_API_KEY belum diset")
             log.error("autoreply: ANTHROPIC_API_KEY belum diset")
             return "gagal"

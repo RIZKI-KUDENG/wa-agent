@@ -257,15 +257,17 @@ Pertimbangkan ini terhadap kebijakan instansi dan UU PDP.
 
 Kalau pengirim di `[autoreply] senders` men-tag akun ini di grup allowlist,
 collector mencari kasus serupa di Google Sheets "FORM PIKET" (`[kb] sheets`),
-lalu Claude menyusun jawaban yang langsung dikirim ke grup **tanpa
-persetujuan**. Pesan lain dan tag dari orang lain diabaikan. `kirim_pesan`
+lalu membalas langsung ke grup **tanpa persetujuan**. Mode `template` (default,
+gratis) membalas dengan 3 kasus paling mirip apa adanya; mode `claude`
+merangkumnya dengan Claude API. Catatan piket juga bisa dicari lewat MCP
+(`cari_catatan_piket`). Pesan lain dan tag dari orang lain diabaikan. `kirim_pesan`
 lewat MCP tetap dua langkah.
 
 - Indeks: SQLite FTS5 (BM25) di `wa.db`, tanpa model lokal. Hanya tab harian
   (nama tab = tanggal) yang diambil; nama dan nomor pelapor tidak disimpan.
   Sheet diunduh ulang tiap `refresh_hours` oleh collector.
 - Sheet harus dishare "Siapa saja yang punya link: Viewer".
-- Butuh `[send] enabled = true` dan `ANTHROPIC_API_KEY`:
+- Butuh `[send] enabled = true`. Mode `claude` juga butuh `ANTHROPIC_API_KEY`:
 
 ```bash
 echo 'ANTHROPIC_API_KEY=sk-ant-...' | sudo tee /etc/wa-agent/secrets.env >/dev/null

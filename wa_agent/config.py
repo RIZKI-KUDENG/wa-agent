@@ -52,6 +52,7 @@ class Config:
     autoreply_groups: list[str] = field(default_factory=list)
     autoreply_max_age_minutes: float = 30
     autoreply_max_per_day: int = 30
+    autoreply_mode: str = "template"  # template (tanpa AI) | claude (butuh ANTHROPIC_API_KEY)
     autoreply_model: str = "claude-opus-5-5"
     autoreply_effort: str = "medium"
     autoreply_top_k: int = 12
@@ -122,6 +123,7 @@ def load(path: str) -> Config:
         autoreply_groups=[x for x in ar.get("groups", []) if x.strip()],
         autoreply_max_age_minutes=float(ar.get("max_age_minutes", 30)),
         autoreply_max_per_day=int(ar.get("max_per_day", 30)),
+        autoreply_mode=ar.get("mode", "template"),
         autoreply_model=ar.get("model", "claude-opus-5-5"),
         autoreply_effort=ar.get("effort", "medium"),
         autoreply_top_k=int(ar.get("top_k", 12)),

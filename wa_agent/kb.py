@@ -316,7 +316,10 @@ def search(conn: sqlite3.Connection, query: str, limit: int = 12) -> list[dict]:
             continue
         if len(out) >= limit:
             continue
-        out[key] = dict(r) | {"jumlah": 1}
+        toks = set(re.findall(r"[^\W_]+", " ".join(filter(None, [
+            r["permasalahan"], r["tindak_lanjut"], r["kategori"], r["sub_kategori"]])).casefold()))
+        cocok = sum(1 for w in words if any(t.startswith(w) for t in toks))
+        out[key] = dict(r) | {"jumlah": 1, "cocok": cocok, "kata": len(words)}
     return list(out.values())
 
 

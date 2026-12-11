@@ -94,7 +94,7 @@ class TestServer(unittest.TestCase):
     def test_daftar_tool_dan_anotasi(self):
         server = mcp_server.build_server(make_cfg())
         tools = {t.name: t for t in asyncio.run(server.list_tools())}
-        self.assertEqual(set(tools), {"daftar_grup", "baca_pesan", "cari_pesan", "statistik",
+        self.assertEqual(set(tools), {"daftar_grup", "baca_pesan", "cari_pesan", "statistik", "cari_catatan_piket",
                                       "tandai_diringkas", "kirim_pesan", "status_pesan",
                                       "batalkan_pesan"})
         self.assertTrue(tools["kirim_pesan"].annotations.destructive_hint)
