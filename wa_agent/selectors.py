@@ -59,6 +59,17 @@ SELECTORS: dict[str, list[str]] = {
     "copyable": ["div.copyable-text[data-pre-plain-text]", "[data-pre-plain-text]"],
     # Teks pesan di dalam pembungkus.
     "text": ["span.selectable-text", "span[dir='ltr']", "span[dir='auto']"],
+    # Blok kutipan di dalam gelembung yang membalas pesan lain (fitur Balas).
+    "quoted": [
+        "[aria-label='Quoted message' i]",
+        "[aria-label*='pesan yang dikutip' i]",
+        "[aria-label*='kutipan' i]",
+        "[data-testid='quoted-message']",
+        "div:has(> span.quoted-mention)",
+    ],
+    # Teks pesan yang dikutip, di dalam blok kutipan.
+    "quoted_text": ["span.quoted-mention", "[data-testid='quoted-message-text']",
+                    "span.selectable-text", "span[dir='auto']"],
     # Penanda media (gambar, video, voice note, dokumen, stiker).
     # Urutan tidak penting: dipakai untuk "ada atau tidak".
     "media": [

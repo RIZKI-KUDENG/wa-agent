@@ -95,6 +95,33 @@
     return null;
   }
 
+  // Blok kutipan (pesan ini membalas pesan lain lewat "Balas"/reply).
+  // Kembalikan {el, text, author} atau null.
+  function quoteOf(node) {
+    const el = q(node, "quoted");
+    if (!el) return null;
+    const tEl = q(el, "quoted_text");
+    const text = tEl ? textOf(tEl).trim() : "";
+    // Nama pengirim pesan yang dikutip: teks pendek pertama yang bukan isi kutipan.
+    let author = null;
+    for (const a of el.querySelectorAll("span[dir='auto'], span[dir='ltr']")) {
+      if (tEl && (a === tEl || a.contains(tEl) || tEl.contains(a))) continue;
+      const t = textOf(a).trim();
+      if (t && t.length <= 60) { author = t; break; }
+    }
+    return text ? { el, text, author } : null;
+  }
+
+  // Elemen teks utama pesan, bukan teks di dalam blok kutipan.
+  function mainTextEl(copy, quoteEl) {
+    for (const sel of S().text || []) {
+      for (const el of copy.querySelectorAll(sel)) {
+        if (!quoteEl || !quoteEl.contains(el)) return el;
+      }
+    }
+    return null;
+  }
+
   function extract(node) {
     const id = node.getAttribute("data-id");
     if (!id || !current) return null;
@@ -106,9 +133,10 @@
     const hasMedia = !!q(node, "media");
     let text = "";
     let pre = null;
+    const quote = quoteOf(node);
     if (copy) {
       pre = copy.getAttribute("data-pre-plain-text");
-      const tEl = q(copy, "text");
+      const tEl = mainTextEl(copy, quote ? quote.el : null);
       text = tEl ? textOf(tEl).trim() : "";
     }
     // Isi belum dirender (atau pesan sistem): jangan tandai "seen", biar
@@ -118,6 +146,7 @@
     return {
       data_id: id, pre_text: pre, text, has_media: hasMedia,
       chat_name: current, is_group: isGroupChat(), from_me: fromMe(node),
+      quoted_text: quote ? quote.text : null, quoted_author: quote ? quote.author : null,
     };
   }
 
@@ -370,6 +399,8 @@
           pre_text: copy ? copy.getAttribute("data-pre-plain-text") : null,
           panjang_teks: tEl ? textOf(tEl).trim().length : null,
           ada_media: !!q(node, "media"),
+          ada_kutipan: !!q(node, "quoted"),
+          panjang_kutipan: (() => { const x = quoteOf(node); return x ? x.text.length : null; })(),
           jam: (() => {
             const m = node.querySelector("[data-testid='msg-meta'] span[dir='auto']");
             return m ? m.textContent.trim().slice(0, 8) : null;

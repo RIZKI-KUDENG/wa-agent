@@ -11,6 +11,8 @@ const SELECTORS = {
   chat_row: ["#pane-side div[role='listitem']"], chat_row_title: ["span[title]"],
   unread_badge: ["span[aria-label*='unread' i]", "span[aria-label*='belum dibaca' i]"],
   group_header: ["#main header [title*='info grup' i]"],
+  quoted: ["[aria-label='Quoted message' i]", "div:has(> span.quoted-mention)"],
+  quoted_text: ["span.quoted-mention", "span.selectable-text", "span[dir='auto']"],
 };
 const G = "120363000000000000@g.us";
 const msg = (id, text, pre = "[10.15, 11/12/2026] Budi: ") =>
@@ -175,4 +177,20 @@ w.__waAgent.setChat("Grup Lain");
 await w.__waAgent.scanVisible();
 assert.ok(got.some((m) => m.data_id === "AC00000000000009" && m.chat_name === "Grup Lain"));
 assert.ok(got.some((m) => m.data_id === "AC00000000000001" && m.chat_name === "Grup Lain"));
+// balasan (reply): blok kutipan direkam terpisah, teks utama bukan teks kutipan
+list.insertAdjacentHTML("beforeend",
+  `<div data-id="AC00000000000010"><span data-icon="tail-in"></span>` +
+  `<div class="copyable-text" data-pre-plain-text="[09.05, 12/12/2026] Budi: ">` +
+  `<div aria-label="Quoted message" role="button"><span dir="auto">Andi</span>` +
+  `<span class="quoted-mention" dir="ltr">SPOG manifest lama gimana?</span></div>` +
+  `<span class="selectable-text">Upload ulang manifest</span></div></div>`);
+await w.__waAgent.scanVisible();
+const rep = got.find((m) => m.data_id === "AC00000000000010");
+assert.equal(rep.text, "Upload ulang manifest");
+assert.equal(rep.quoted_text, "SPOG manifest lama gimana?");
+assert.equal(rep.quoted_author, "Andi");
+assert.equal(got.find((m) => m.data_id === "AC00000000000001").quoted_text, null);
+const sq = w.__waAgent.messageSample(1)[0];
+assert.equal(sq.ada_kutipan, true);
+assert.equal(sq.panjang_kutipan, "SPOG manifest lama gimana?".length);
 console.log("observer.js: semua uji lolos");

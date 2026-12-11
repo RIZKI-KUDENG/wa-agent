@@ -87,6 +87,10 @@ refresh_hours = 6
 # untuk pencarian berdasarkan makna, digabung dengan BM25. Kosong = BM25 saja.
 # Butuh: pip install "wa-agent[embed]". Cara membuat folder ini: lihat README.
 embedding_dir = ""
+# Grup tanya-jawab (harus juga ada di collector.groups). Tiap balasan pakai
+# fitur reply WA di grup ini jadi pasangan tanya-jawab di basis pengetahuan:
+# pesan yang dikutip = pertanyaan, balasannya = jawaban. Nama/nomor dihapus.
+qa_groups = []
 # Kunci JSON service account Google (chmod 600, milik waagent). Kosong = link publik.
 service_account_file = ""
 
