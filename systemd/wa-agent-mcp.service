@@ -1,0 +1,25 @@
+[Unit]
+Description=wa-agent: MCP server HTTP (custom connector claude.ai)
+After=network-online.target
+
+[Service]
+User=waagent
+Group=waagent
+WorkingDirectory=/opt/wa-agent
+Environment=PYTHONUNBUFFERED=1
+# Hanya mendengar di 127.0.0.1; HTTPS publik lewat Caddy.
+ExecStart=/opt/wa-agent/venv/bin/python -m wa_agent -c /etc/wa-agent/config.toml mcp --http
+Restart=on-failure
+RestartSec=10
+RestartPreventExitStatus=3
+MemoryMax=300M
+UMask=0077
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+PrivateDevices=yes
+ReadWritePaths=/var/lib/wa-agent
+
+[Install]
+WantedBy=multi-user.target

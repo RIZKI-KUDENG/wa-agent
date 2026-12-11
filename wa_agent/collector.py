@@ -19,7 +19,7 @@ from typing import TYPE_CHECKING
 if TYPE_CHECKING:
     from playwright.async_api import Page
 
-from . import db
+from . import db, outbox
 from .browser import WA_URL, first_match, open_context, wait_state
 from .config import Config
 from .filters import is_group_chat, parse_data_id
@@ -27,6 +27,13 @@ from .filters import is_group_chat, parse_data_id
 log = logging.getLogger("wa_agent")
 EXIT_NEED_LOGIN = 2  # systemd: RestartPreventExitStatus=2 3
 EXIT_BAD_CONFIG = 3
+
+
+def same_text(a: str, b: str) -> bool:
+    """Bandingkan teks tanpa memedulikan spasi/baris baru dan variation selector emoji."""
+    def k(t: str) -> str:
+        return "".join((t or "").replace("\ufe0f", "").split())
+    return k(a) == k(b)
 
 
 class Collector:
@@ -39,7 +46,7 @@ class Collector:
         self.stop = asyncio.Event()
         # chat_id -> nama grup allowlist. Hanya pesan dari chat_id di sini yang disimpan.
         # Nilainya nama grup persis seperti di config.
-        by_key = {g.casefold(): g for g in cfg.groups}
+        self.by_key = by_key = {g.casefold(): g for g in cfg.groups}
         self.chat_map = {
             cid: by_key[n.casefold()]
             for cid, n in db.chat_groups(self.conn).items() if n.casefold() in by_key
@@ -104,6 +111,82 @@ class Collector:
         for raws in pending.values():
             for raw in raws:
                 self._store(raw)
+
+    # --- outbox: kirim pesan yang sudah disetujui ---------------------------
+    async def process_outbox(self, page: Page) -> None:
+        if not self.cfg.send_enabled:
+            return
+        row = outbox.claim_next(
+            self.conn, self.now(),
+            approved_ttl_minutes=self.cfg.send_approved_ttl_minutes,
+            min_gap_seconds=self.cfg.send_min_gap_seconds,
+        )
+        if row is None:
+            return
+        try:
+            ok, err = await self.send_one(page, row)
+        except Exception as e:  # status tetap final: tidak ada kirim ulang otomatis
+            log.exception("outbox #%d: error saat mengirim", row["id"])
+            ok, err = False, f"error: {type(e).__name__}"
+        outbox.finish(self.conn, row["id"], ok, self.now(), err)
+        log.info("outbox #%d: %s", row["id"], "terkirim" if ok else f"gagal ({err})")
+
+    async def send_one(self, page: Page, row) -> tuple[bool, str | None]:
+        group = self.by_key.get(row["chat_name"].casefold())
+        if not group:
+            return False, "grup tidak ada di allowlist"
+        chat_id = next((cid for cid, n in self.chat_map.items() if n == group), None)
+        if not chat_id:
+            return False, "chat_id grup belum dikenal"
+        text = row["text"]
+        self.visit_new = set()
+        self.visiting = group
+        try:
+            if not await self.open_chat(page, group):
+                return False, "grup tidak bisa dibuka"
+            ids = await self.scan(page)
+            cids = Counter(p.chat_id for p in map(parse_data_id, ids) if p)
+            if not cids or cids.most_common(1)[0][0] != chat_id:
+                await page.keyboard.press("Escape")
+                return False, "chat yang terbuka bukan grup tujuan"
+            box = await first_match(page, "composer")
+            if not box or not await box.evaluate("el => window.__waAgent.inComposer(el)"):
+                await page.keyboard.press("Escape")
+                return False, "kolom tulis tidak ditemukan; cek selectors.py"
+            if (await box.evaluate("el => window.__waAgent.textOf(el)")).strip():
+                await page.keyboard.press("Escape")
+                return False, "kolom tulis berisi draf lain; tidak dikirim"
+            await box.click()
+            if not await page.evaluate("window.__waAgent.focusInComposer()"):
+                await page.keyboard.press("Escape")
+                return False, "fokus keyboard bukan di kolom tulis"
+            for i, line in enumerate(text.split("\n")):
+                if i:
+                    await page.keyboard.press("Shift+Enter")  # baris baru, bukan kirim
+                if line:
+                    await page.keyboard.insert_text(line)
+                await self.pause(0.3, 0.8)
+            typed = await box.evaluate("el => window.__waAgent.textOf(el)")
+            if not same_text(typed, text):
+                await page.keyboard.press("Control+A")
+                await page.keyboard.press("Backspace")
+                await page.keyboard.press("Escape")
+                return False, "teks di kolom tulis tidak sama; dibatalkan"
+            await self.pause(0.5, 1.5)
+            await page.keyboard.press("Enter")
+            for _ in range(20):
+                await asyncio.sleep(1)
+                last = await page.evaluate("id => window.__waAgent.lastOutgoingText(id)", chat_id)
+                if last and same_text(last, text):
+                    break
+            else:
+                return False, "tidak terverifikasi; cek manual di HP (tidak dikirim ulang)"
+            await page.keyboard.press("Escape")
+            return True, None
+        finally:
+            self.visiting = None
+            self.flush_pending()
+            await self.clear_search(page)
 
     def in_active_hours(self) -> bool:
         a, b = self.cfg.active_start, self.cfg.active_end
@@ -252,10 +335,18 @@ class Collector:
                     except Exception:
                         log.exception("putaran gagal; lanjut putaran berikutnya")
                 wait = (self.cfg.poll_minutes + random.uniform(0, self.cfg.jitter_minutes)) * 60
-                try:
-                    await asyncio.wait_for(self.stop.wait(), timeout=wait)
-                except asyncio.TimeoutError:
-                    pass
+                until = loop.time() + wait
+                # Sambil menunggu putaran berikutnya, cek outbox tiap ~20 detik.
+                while not self.stop.is_set() and loop.time() < until:
+                    try:
+                        await self.process_outbox(page)
+                    except Exception:
+                        log.exception("outbox gagal diproses")
+                    try:
+                        await asyncio.wait_for(self.stop.wait(),
+                                               timeout=max(0.1, min(20, until - loop.time())))
+                    except asyncio.TimeoutError:
+                        pass
             await ctx.close()
         # Keluar normal: systemd (Restart=always) menyalakan ulang dengan browser segar.
         return 0

@@ -1,0 +1,90 @@
+import asyncio
+import os
+import tempfile
+import unittest
+from datetime import datetime
+
+from wa_agent import db, mcp_server, outbox
+from tests.test_collector import make_cfg
+
+A = "120363000000000001@g.us"
+
+
+class TestTools(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.cfg = make_cfg()
+        self.cfg.db_path = os.path.join(self.tmp.name, "wa.db")
+        self.cfg.send_enabled = True
+        self.cfg.send_max_per_day = 10
+        self.cfg.send_token_ttl_minutes = 10
+        self.cfg.send_max_chars = 2000
+        c = db.connect(self.cfg.db_path)
+        now = datetime(2026, 12, 11, 12, 0)
+        for k, t in [("M1", "Rapat jam 2 di ruang A"), ("M2", "Invoice 000215 belum dibayar")]:
+            db.store(c, {"data_id": f"false_{A}_{k}_6281@c.us", "text": t,
+                         "pre_text": "[10.15, 11/12/2026] Budi: ", "chat_name": "Grup A"},
+                     now, allowed_chats={"grup a"})
+        db.set_chat_group(c, A, "Grup A")
+        c.close()
+        self.t = mcp_server.Tools(self.cfg)
+
+    def tearDown(self):
+        self.tmp.cleanup()
+
+    def test_baca_dan_cari(self):
+        msgs = self.t.baca_pesan("grup a")
+        self.assertEqual([m["teks"] for m in msgs][0], "Rapat jam 2 di ruang A")
+        self.assertEqual(len(self.t.cari_pesan("invoice")), 1)
+        self.assertEqual(self.t.cari_pesan("100%"), [])
+        with self.assertRaisesRegex(ValueError, "allowlist"):
+            self.t.baca_pesan("Grup Rahasia")
+        with self.assertRaisesRegex(ValueError, "ISO"):
+            self.t.baca_pesan(sejak="kemarin")
+
+    def test_tandai_diringkas(self):
+        ids = [m["id"] for m in self.t.baca_pesan(hanya_belum_diringkas=True)]
+        self.assertEqual(self.t.tandai_diringkas(ids), {"ditandai": 2})
+        self.assertEqual(self.t.baca_pesan(hanya_belum_diringkas=True), [])
+        g = {x["grup"]: x for x in self.t.daftar_grup()}
+        self.assertEqual(g["Grup A"]["belum_diringkas"], 0)
+        self.assertTrue(g["Grup A"]["bisa_dikirimi"])
+        self.assertFalse(g["Grup B"]["bisa_dikirimi"])
+
+    def test_kirim_dua_langkah(self):
+        u = self.t.kirim_pesan("Grup A", "Siap, saya cek invoicenya")
+        self.assertEqual(u["status"], "menunggu_persetujuan")
+        with self.assertRaisesRegex(outbox.OutboxError, "teks berbeda"):
+            self.t.kirim_pesan("Grup A", "Teks lain", u["id_usulan"], u["token"])
+        r = self.t.kirim_pesan("Grup A", u["teks"], u["id_usulan"], u["token"])
+        self.assertEqual(r["status"], "disetujui")
+        self.assertEqual(self.t.status_pesan(u["id_usulan"])["status"], "disetujui")
+
+    def test_kirim_ditolak(self):
+        with self.assertRaisesRegex(ValueError, "belum pernah dibuka"):
+            self.t.kirim_pesan("Grup B", "halo semua")
+        u = self.t.kirim_pesan("Grup A", "pesan untuk grup A")
+        c = db.connect(self.cfg.db_path)
+        db.set_chat_group(c, "120363000000000002@g.us", "Grup B")
+        c.close()
+        with self.assertRaisesRegex(ValueError, "tidak ditemukan untuk grup"):
+            self.t.kirim_pesan("Grup B", "pesan untuk grup A", u["id_usulan"], u["token"])
+        self.cfg.send_enabled = False
+        with self.assertRaisesRegex(ValueError, "dimatikan"):
+            self.t.kirim_pesan("Grup A", "halo")
+
+
+@unittest.skipUnless(__import__("importlib").util.find_spec("mcp"), "paket mcp belum terpasang")
+class TestServer(unittest.TestCase):
+    def test_daftar_tool_dan_anotasi(self):
+        server = mcp_server.build_server(make_cfg())
+        tools = {t.name: t for t in asyncio.run(server.list_tools())}
+        self.assertEqual(set(tools), {"daftar_grup", "baca_pesan", "cari_pesan", "statistik",
+                                      "tandai_diringkas", "kirim_pesan", "status_pesan",
+                                      "batalkan_pesan"})
+        self.assertTrue(tools["kirim_pesan"].annotations.destructive_hint)
+        self.assertTrue(tools["baca_pesan"].annotations.read_only_hint)
+
+
+if __name__ == "__main__":
+    unittest.main()

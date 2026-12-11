@@ -1,7 +1,8 @@
 // Disuntikkan ke halaman WA Web lewat add_init_script.
 // Selector diisi dulu oleh Python ke window.__waAgentSelectors.
 // Pesan baru dikirim ke Python lewat window.__waAgentPush(batch).
-// Script ini HANYA membaca DOM. Tidak ada fungsi mengetik atau mengirim pesan.
+// Script ini HANYA membaca DOM. Tidak ada fungsi mengetik atau mengirim pesan;
+// pengetikan untuk outbox dilakukan Python, script ini hanya memberi pengecekan.
 (() => {
   if (window.__waAgent) return;
 
@@ -128,6 +129,24 @@
     return null;
   }
 
+  function inComposer(el) {
+    const main = q(document, "main");
+    return !!el && !!main && main.contains(el) && !!el.closest("footer");
+  }
+
+  // Teks pesan keluar (fromMe) terakhir di chat ini, untuk verifikasi kirim.
+  function lastOutgoingText(chatId) {
+    const main = q(document, "main");
+    if (!main) return null;
+    const mine = qa(main, "message").filter((n) =>
+      (n.getAttribute("data-id") || "").startsWith(`true_${chatId}_`));
+    const last = mine.at(-1);
+    if (!last) return null;
+    const copy = q(last, "copyable");
+    const tEl = copy ? q(copy, "text") : null;
+    return tEl ? textOf(tEl).trim() : null;
+  }
+
   window.__waAgent = {
     start() {
       observer.observe(document.body, { childList: true, subtree: true });
@@ -160,6 +179,12 @@
     },
     currentChat: chatName,
     outsideChat,
+    inComposer,
+    focusInComposer() {
+      return inComposer(document.activeElement);
+    },
+    textOf,
+    lastOutgoingText,
     // Pengaman sebelum mengetik: fokus harus di luar panel chat.
     focusOutsideChat() {
       const el = document.activeElement;

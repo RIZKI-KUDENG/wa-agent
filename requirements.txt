@@ -1,3 +1,5 @@
 playwright>=1.49
+# MCP server (perintah `mcp`)
+mcp>=2.3,<3
 # opsional: cetak QR login sebagai ASCII di terminal
 qrcode>=7.4
