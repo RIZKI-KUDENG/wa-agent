@@ -8,6 +8,9 @@
 
   const S = () => window.__waAgentSelectors || {};
   const seen = new Set();
+  // Grup yang sedang dibuka, diset Python lewat setChat() SETELAH header
+  // diverifikasi. Selama null, tidak ada pesan yang direkam.
+  let current = null;
 
   function q(root, key) {
     for (const sel of S()[key] || []) {
@@ -60,9 +63,41 @@
   }
 
   // Ambil satu gelembung pesan. Kembalikan null kalau belum siap/sudah dilihat.
+  // Header chat grup memuat tautan "info grup".
+  function isGroupChat() {
+    return !!q(document, "group_header");
+  }
+
+  function iconsOf(node) {
+    return Array.from(node.querySelectorAll("[data-icon]")).map((e) => e.getAttribute("data-icon"));
+  }
+
+  // true = pesan dari akun ini, false = dari orang lain, null = tidak tahu.
+  function fromMe(node) {
+    const id = node.getAttribute("data-id") || "";
+    if (id.startsWith("true_")) return true; // format data-id lama
+    if (id.startsWith("false_")) return false;
+    const icons = iconsOf(node);
+    if (icons.some((i) => i.startsWith("tail-out"))) return true;
+    if (icons.some((i) => i.startsWith("tail-in"))) return false;
+    if (icons.some((i) => /^msg-(check|dblcheck|time)/.test(i))) return true;
+    // Pesan berturut-turut tanpa "ekor": ikut gelembung sebelumnya.
+    const main = q(document, "main");
+    const all = main ? qa(main, "message") : [];
+    const idx = all.indexOf(node);
+    for (let i = idx - 1; i >= 0 && i >= idx - 30; i--) {
+      const ic = iconsOf(all[i]);
+      if (ic.some((x) => x.startsWith("tail-out"))) return true;
+      if (ic.some((x) => x.startsWith("tail-in"))) return false;
+    }
+    return null;
+  }
+
   function extract(node) {
     const id = node.getAttribute("data-id");
-    if (!id || seen.has(id)) return null;
+    if (!id || !current) return null;
+    const key = current + "\u0000" + id;
+    if (seen.has(key)) return null;
     const main = q(document, "main");
     if (!main || !main.contains(node)) return null; // abaikan di luar panel chat
     const copy = q(node, "copyable");
@@ -77,8 +112,11 @@
     // Isi belum dirender (atau pesan sistem): jangan tandai "seen", biar
     // ditangkap lagi saat isinya muncul atau di scan berikutnya.
     if (!text && !hasMedia) return null;
-    seen.add(id);
-    return { data_id: id, pre_text: pre, text, has_media: hasMedia, chat_name: chatName() };
+    seen.add(key);
+    return {
+      data_id: id, pre_text: pre, text, has_media: hasMedia,
+      chat_name: current, is_group: isGroupChat(), from_me: fromMe(node),
+    };
   }
 
   function collect(root) {
@@ -147,11 +185,11 @@
   }
 
   // Teks pesan keluar (fromMe) terakhir di chat ini, untuk verifikasi kirim.
-  function lastOutgoingText(chatId) {
+  // Teks pesan dari akun ini yang paling akhir di chat yang terbuka.
+  function lastOutgoingText() {
     const main = q(document, "main");
     if (!main) return null;
-    const mine = qa(main, "message").filter((n) =>
-      (n.getAttribute("data-id") || "").startsWith(`true_${chatId}_`));
+    const mine = qa(main, "message").filter((n) => fromMe(n) === true);
     const last = mine.at(-1);
     if (!last) return null;
     const copy = q(last, "copyable");
@@ -190,6 +228,11 @@
         .filter(Boolean);
     },
     currentChat: chatName,
+    setChat(name) {
+      current = name || null;
+      return current;
+    },
+    isGroupChat,
     headerTitles,
     // Untuk `doctor --buka`: struktur DOM pesan tanpa isi teks.
     domProbe() {
@@ -281,6 +324,8 @@
           pre_text: copy ? copy.getAttribute("data-pre-plain-text") : null,
           panjang_teks: tEl ? textOf(tEl).trim().length : null,
           ada_media: !!q(node, "media"),
+          dari_saya: fromMe(node),
+          ikon: iconsOf(node).filter((i) => /^(tail|msg-)/.test(i)),
         };
       });
     },

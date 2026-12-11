@@ -1,6 +1,6 @@
 import unittest
 
-from wa_agent.filters import classify, is_noise, parse_data_id, parse_pre_text
+from wa_agent.filters import classify, identify, is_noise, msg_uid, parse_data_id, parse_pre_text
 
 GID = "false_120363000000000000@g.us_3EB0AAAA_6281234567890@c.us"
 
@@ -48,6 +48,30 @@ class TestParse(unittest.TestCase):
     def test_pre_text_kosong(self):
         self.assertEqual(parse_pre_text(None), (None, None))
         self.assertEqual(parse_pre_text("bukan format"), (None, None))
+
+
+class TestIdentify(unittest.TestCase):
+    def test_format_baru(self):
+        r = {"data_id": "AC1631AD40623521448EC3FA9BC28ABA", "chat_name": "Grup Kantor",
+             "is_group": True, "from_me": True}
+        p = identify(r)
+        self.assertEqual(p.chat_id, "grup kantor@grup")
+        self.assertTrue(p.from_me)
+        self.assertEqual(msg_uid(p, r["data_id"]), "grup kantor@grup/AC1631AD40623521448EC3FA9BC28ABA")
+
+    def test_format_lama_tetap_jalan(self):
+        p = identify({"data_id": GID})
+        self.assertEqual(p.chat_id, "120363000000000000@g.us")
+        self.assertEqual(msg_uid(p, GID), GID)
+
+    def test_tidak_dikenali(self):
+        self.assertIsNone(identify({"data_id": "AC1631AD40623521"}))  # tanpa grup aktif
+        self.assertIsNone(identify({"data_id": "bukan id!", "chat_name": "G", "is_group": True}))
+
+    def test_classify_format_baru(self):
+        base = {"data_id": "AC1631AD40623521", "chat_name": "Grup Kantor", "text": "Rapat jam 2"}
+        self.assertIsNone(classify({**base, "is_group": True}))
+        self.assertEqual(classify({**base, "is_group": False}), "bukan_grup")
 
 
 class TestClassify(unittest.TestCase):

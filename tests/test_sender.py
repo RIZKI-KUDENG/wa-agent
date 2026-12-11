@@ -6,8 +6,6 @@ from wa_agent import collector as col
 from wa_agent import outbox
 from tests.test_collector import make_cfg
 
-A = "120363000000000001@g.us"
-B = "120363000000000002@g.us"
 
 
 class FakeWA:
@@ -36,6 +34,8 @@ class FakeWA:
             return self.composer
         if "lastOutgoingText" in js:
             return self.sent[-1] if self.sent and self.echo else None
+        if "setChat" in js:
+            return arg
         if "focusOutsideChat" in js:
             return True
         raise AssertionError(js)
@@ -51,14 +51,13 @@ class TestSend(unittest.TestCase):
         cfg.send_approved_ttl_minutes = 30
         cfg.send_min_gap_seconds = 0
         self.c = col.Collector(cfg)
-        self.c.chat_map = {A: "Grup A"}
-        self.open_id = A
+        self.opens_ok = True  # False: header bukan grup tujuan / bukan chat grup
 
         async def open_chat(page, name):
-            return True
+            return self.opens_ok
 
         async def scan(page):
-            return [f"false_{self.open_id}_K{i}_6281@c.us" for i in range(3)]
+            return ["K0000000001", "K0000000002"]
 
         async def nopause(lo, hi):
             pass
@@ -108,7 +107,7 @@ class TestSend(unittest.TestCase):
 
     def test_chat_salah_tidak_dikirim(self):
         mid = self.approved("Pesan untuk grup A")
-        self.open_id = B
+        self.opens_ok = False
         page = FakeWA()
         self.run_once(page)
         self.assertEqual(page.sent, [])

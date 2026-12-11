@@ -89,12 +89,14 @@ artinya selector itu tidak cocok; perbaiki di `selectors.py`.
 
 Lalu isi `collector.groups` di `/etc/wa-agent/config.toml` dengan nama grup
 persis seperti di WA. Grup di luar daftar tidak pernah dibuka. Chat pribadi
-tidak pernah disimpan (dicek dari ID `@g.us`).
+tidak pernah disimpan, walau namanya sama dengan grup di allowlist.
 
-Saat grup pertama kali dibuka, collector mencatat `chat_id` grup itu
-(tabel `chat_groups`). Setelah itu pesan dicocokkan ke allowlist lewat
-`chat_id`, bukan lewat judul header, jadi pesan tidak salah masuk grup
-walau header telat berganti saat pindah chat.
+WA Web sekarang tidak menaruh ID grup atau nomor di DOM (`data-id` hanya
+berisi kunci pesan). Karena itu pesan hanya direkam setelah collector
+sendiri membuka grup dan memverifikasi header: nama grup cocok dan ada
+tautan "info grup". Selama pindah chat, perekaman dimatikan dulu, jadi
+pesan tidak salah masuk grup. Arah pesan (dari kamu atau orang lain)
+dibaca dari ikon ekor gelembung (`tail-out`/`tail-in`).
 
 ## Jalankan sebagai service
 
@@ -171,7 +173,7 @@ Tool yang tersedia:
    Setelah itu baru ia memanggil `kirim_pesan` lagi dengan token **dan teks
    yang sama persis**. Teks beda, token salah, atau lewat 10 menit: ditolak.
 3. Collector mengecek outbox tiap ~20 detik. Sebelum mengetik, ia memastikan
-   chat yang terbuka benar grup tujuan (dicek dari `chat_id`), kolom tulis
+   chat yang terbuka benar grup tujuan (nama di header dan penanda grup), kolom tulis
    kosong (draf kamu tidak ikut terkirim), dan teks yang terketik sama.
    Setelah Enter, ia memastikan pesan muncul di chat.
 4. Tidak ada kirim ulang otomatis. Kalau tidak terverifikasi, status `gagal`

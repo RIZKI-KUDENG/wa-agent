@@ -6,7 +6,7 @@ import sqlite3
 from datetime import datetime, timedelta
 
 from . import outbox
-from .filters import classify, parse_data_id, parse_pre_text, text_hash
+from .filters import classify, identify, msg_uid, parse_pre_text, text_hash
 
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS messages (
@@ -99,11 +99,12 @@ def store(
     if reason is None and allowed_chats is not None:
         if not chat_name or chat_name.casefold() not in allowed_chats:
             reason = "di_luar_allowlist"
+    pid = identify(raw)
+    uid = msg_uid(pid, raw["data_id"]) if pid else None
     if reason is None and conn.execute(
-        "SELECT 1 FROM messages WHERE msg_id = ?", (raw["data_id"],)
+        "SELECT 1 FROM messages WHERE msg_id = ?", (uid,)
     ).fetchone():
         reason = "sudah_ada"
-    pid = parse_data_id(raw.get("data_id") or "")
     if reason is None:
         h = text_hash(pid.chat_id, raw["text"])
         since = (now - timedelta(hours=dup_window_hours)).strftime(TS_FMT)
@@ -129,7 +130,7 @@ def store(
             sent_at, sent_at_raw, text, text_hash, captured_at)
            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
         (
-            raw["data_id"], pid.chat_id, chat_name, pid.participant, sender_name,
+            uid, pid.chat_id, chat_name, pid.participant, sender_name,
             int(pid.from_me), sent_at, raw.get("pre_text"), raw["text"].strip(),
             text_hash(pid.chat_id, raw["text"]), now.strftime(TS_FMT),
         ),
