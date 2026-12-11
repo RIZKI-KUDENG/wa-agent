@@ -20,7 +20,8 @@ def main() -> int:
     lg.add_argument("--headed", action="store_true", help="tampilkan jendela browser (di desktop)")
     co = sub.add_parser("collect", help="jalankan pengumpul")
     co.add_argument("--max-hours", type=float, default=12, help="keluar setelah N jam (systemd restart)")
-    sub.add_parser("doctor", help="cek selector DOM tanpa membuka chat")
+    dr = sub.add_parser("doctor", help="cek selector DOM (tanpa membuka chat, kecuali --buka)")
+    dr.add_argument("--buka", metavar="GRUP", help="buka satu grup allowlist untuk cek selector pesan")
     sub.add_parser("purge", help="hapus pesan lebih tua dari retention_days")
     sub.add_parser("stats", help="jumlah pesan per grup dan yang dibuang")
     mc = sub.add_parser("mcp", help="jalankan MCP server (stdio, atau --http untuk custom connector)")
@@ -43,7 +44,7 @@ def main() -> int:
         return run(cfg, args.http)
     if args.cmd == "doctor":
         from .collector import doctor
-        return asyncio.run(doctor(cfg))
+        return asyncio.run(doctor(cfg, args.buka))
 
     conn = db.connect(cfg.db_path)
     now = datetime.now(ZoneInfo(cfg.timezone)).replace(tzinfo=None, microsecond=0)

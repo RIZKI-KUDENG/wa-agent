@@ -32,6 +32,10 @@ SELECTORS: dict[str, list[str]] = {
     "search_box": [
         "div[contenteditable='true'][data-tab='3']",
         "#side div[contenteditable='true'][role='textbox']",
+        "input[aria-label*='Cari' i]",
+        "input[aria-label*='Search' i]",
+        "div[contenteditable='true'][aria-label*='Cari' i]",
+        "div[contenteditable='true'][aria-label*='Search' i]",
     ],
     # Kolom tulis pesan (hanya dipakai untuk pesan outbox yang sudah disetujui).
     "composer": [

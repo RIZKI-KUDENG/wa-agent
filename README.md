@@ -81,7 +81,9 @@ Setelah berhasil, PNG QR dihapus otomatis. Sesi tersimpan di
 cd /opt/wa-agent && wa doctor
 ```
 
-`doctor` tidak membuka chat apa pun. Ia mencetak berapa elemen yang cocok per
+`doctor` tidak membuka chat apa pun, kecuali dengan `--buka "Nama Grup"`
+(hanya grup allowlist) untuk mengecek selector pesan dan kolom tulis. Isi
+pesan tidak dicetak, hanya bentuk `data-id`, format waktu, dan panjang teks. Ia mencetak berapa elemen yang cocok per
 selector dan apakah grup di allowlist terlihat di daftar chat. Baris `--`
 artinya selector itu tidak cocok; perbaiki di `selectors.py`.
 

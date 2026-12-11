@@ -102,4 +102,13 @@ list.insertAdjacentHTML("beforeend",
   `<span class="selectable-text">Siap, saya kirim <img alt="🙏"></span></div></div>`);
 assert.equal(w.__waAgent.lastOutgoingText(G), "Siap, saya kirim 🙏");
 assert.equal(w.__waAgent.lastOutgoingText("lain@g.us"), null);
+// doctor: kandidat input di luar chat, dan contoh pesan tanpa isi
+const cands = w.__waAgent.inputCandidates();
+assert.ok(cands.some((c) => c.ancestor_id === "cari"));
+assert.ok(!cands.some((c) => c.ancestor_id === "tulis"));
+const sample = w.__waAgent.messageSample(2);
+assert.equal(sample.length, 2);
+assert.equal(sample[1].data_id_bentuk, "true_…@g.us_…_…@c.us");
+assert.equal(sample[1].panjang_teks, "Siap, saya kirim 🙏".length);
+assert.ok(!JSON.stringify(sample).includes("Siap"));
 console.log("observer.js: semua uji lolos");

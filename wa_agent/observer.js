@@ -190,6 +190,41 @@
       const el = document.activeElement;
       return !!el && el !== document.body && outsideChat(el);
     },
+    // Untuk `doctor`: atribut input/contenteditable di luar panel chat.
+    inputCandidates() {
+      return Array.from(document.querySelectorAll("input, [contenteditable='true']"))
+        .filter((el) => outsideChat(el))
+        .map((el) => {
+          const idAnc = el.closest("[id]");
+          return {
+            tag: el.tagName.toLowerCase(),
+            type: el.getAttribute("type"),
+            role: el.getAttribute("role"),
+            aria_label: el.getAttribute("aria-label"),
+            placeholder: el.getAttribute("placeholder"),
+            data_tab: el.getAttribute("data-tab"),
+            ancestor_id: idAnc ? idAnc.id : null,
+          };
+        });
+    },
+    // Untuk `doctor --buka`: bentuk pesan terakhir tanpa isi teksnya.
+    messageSample(n) {
+      const main = q(document, "main");
+      if (!main) return [];
+      return qa(main, "message").slice(-n).map((node) => {
+        const id = node.getAttribute("data-id") || "";
+        const copy = q(node, "copyable");
+        const tEl = copy ? q(copy, "text") : null;
+        const parts = id.split("_");
+        return {
+          data_id_bentuk: parts.map((p, i) => (i === 0 ? p : p.replace(/^[^@]*/, "…"))).join("_"),
+          ada_copyable: !!copy,
+          pre_text: copy ? copy.getAttribute("data-pre-plain-text") : null,
+          panjang_teks: tEl ? textOf(tEl).trim().length : null,
+          ada_media: !!q(node, "media"),
+        };
+      });
+    },
     // Untuk `doctor`: jumlah elemen per selector.
     selectorReport() {
       const r = {};

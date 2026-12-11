@@ -22,7 +22,7 @@ if TYPE_CHECKING:
 from . import db, outbox
 from .browser import WA_URL, first_match, open_context, wait_state
 from .config import Config
-from .filters import is_group_chat, parse_data_id
+from .filters import is_group_chat, parse_data_id, parse_pre_text
 
 log = logging.getLogger("wa_agent")
 EXIT_NEED_LOGIN = 2  # systemd: RestartPreventExitStatus=2 3
@@ -168,7 +168,7 @@ class Collector:
                 await self.pause(0.3, 0.8)
             typed = await box.evaluate("el => window.__waAgent.textOf(el)")
             if not same_text(typed, text):
-                await page.keyboard.press("Control+A")
+                await page.keyboard.press("ControlOrMeta+A")
                 await page.keyboard.press("Backspace")
                 await page.keyboard.press("Escape")
                 return False, "teks di kolom tulis tidak sama; dibatalkan"
@@ -223,7 +223,7 @@ class Collector:
             return
         self.used_search = False
         if await self.focus_search(page):
-            await page.keyboard.press("Control+A")
+            await page.keyboard.press("ControlOrMeta+A")
             await page.keyboard.press("Backspace")
             await page.keyboard.press("Escape")
 
@@ -352,19 +352,32 @@ class Collector:
         return 0
 
 
-async def doctor(cfg: Config) -> int:
-    """Cek selector tanpa membuka chat apa pun."""
+async def doctor(cfg: Config, buka: str | None = None) -> int:
+    """Cek selector. Tanpa --buka tidak ada chat yang dibuka.
+
+    Dengan --buka "Nama Grup" (harus di allowlist), grup itu dibuka untuk
+    mengecek selector pesan. Isi pesan tidak dicetak, hanya panjangnya.
+    """
     from playwright.async_api import async_playwright
+
+    if buka and buka.casefold() not in cfg.allowed:
+        print(f"'{buka}' tidak ada di collector.groups; --buka hanya untuk grup allowlist")
+        return 3
+
+    def print_report(report: dict, keys: set[str] | None = None) -> None:
+        for key, rows in report.items():
+            if keys and key not in keys:
+                continue
+            for sel, n in rows:
+                print(f"{'OK ' if n else '-- '} {key:15} {n:4}  {sel}")
+
     async with async_playwright() as p:
         ctx, page = await open_context(p, cfg)
         await page.goto(WA_URL, wait_until="domcontentloaded")
         state = await wait_state(page, 120)
         print("status:", state)
         await asyncio.sleep(5)
-        report = await page.evaluate("window.__waAgent.selectorReport()")
-        for key, rows in report.items():
-            for sel, n in rows:
-                print(f"{'OK ' if n else '-- '} {key:15} {n:4}  {sel}")
+        print_report(await page.evaluate("window.__waAgent.selectorReport()"))
         if state == "logged_in":
             unread = await page.evaluate("window.__waAgent.unreadChats()")
             print("chat dengan badge belum dibaca:", len(unread))
@@ -372,5 +385,27 @@ async def doctor(cfg: Config) -> int:
             for g in cfg.groups:
                 n = await page.locator(f"#pane-side span[title={json.dumps(g)}]").count()
                 print(f"  {'ya   ' if n else 'tidak'} {g}")
+            print("\nkandidat kotak cari / input di luar panel chat:")
+            for c in await page.evaluate("window.__waAgent.inputCandidates()"):
+                print("  ", json.dumps(c, ensure_ascii=False))
+        if state == "logged_in" and buka:
+            col = Collector(cfg)
+            group = next(g for g in cfg.groups if g.casefold() == buka.casefold())
+            print(f"\nmembuka grup: {group}")
+            opened = await col.open_chat(page, group)
+            print("terbuka:", opened, "| judul header:",
+                  await page.evaluate("window.__waAgent.currentChat()"))
+            await asyncio.sleep(3)
+            print_report(await page.evaluate("window.__waAgent.selectorReport()"),
+                         {"main", "main_title", "message", "copyable", "text", "media", "composer"})
+            print("\ncontoh 5 pesan terakhir (isi tidak dicetak):")
+            for m in await page.evaluate("window.__waAgent.messageSample(5)"):
+                sent, sender = parse_pre_text(m.get("pre_text"), cfg.date_order)
+                m["terbaca_sent_at"], m["terbaca_pengirim"] = sent, sender
+                print("  ", json.dumps(m, ensure_ascii=False))
+            if opened:
+                await page.keyboard.press("Escape")
+            await col.clear_search(page)
+            col.conn.close()
         await ctx.close()
         return 0
