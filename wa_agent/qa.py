@@ -102,11 +102,22 @@ def _chit_chat(t: str) -> bool:
     return all(w in NOISE_WORDS or w in HONORIFICS for w in words)
 
 
+# Pembuka khas jawaban autoreply (template), untuk DB yang outbox-nya tidak
+# memuat jawaban itu (misal bot jalan di mesin lain).
+_BOT_RE = re.compile(
+    r"^(kasus seperti ini (sudah beberapa kali|pernah) masuk di (catatan piket|diskusi grup)"
+    r"|saya belum menemukan kasus serupa|kasus serupa pernah masuk di catatan piket"
+    r"|maaf, saya belum tahu pertanyaan yang mana)", re.I)
+
+
 def _is_bot_text(conn: sqlite3.Connection, chat_name: str, text: str) -> bool:
-    """True kalau teks sama dengan jawaban autoreply yang pernah dikirim ke grup ini."""
+    """True kalau teks jawaban autoreply: sama dengan yang pernah dikirim ke grup
+    ini, atau berpola jawaban template bot."""
     k = _key(text)
     if not k:
         return False
+    if _BOT_RE.match(k):
+        return True
     for (t,) in conn.execute(
             "SELECT text FROM outbox WHERE sumber = 'auto' AND chat_name = ?", (chat_name,)):
         kt = _key(t)

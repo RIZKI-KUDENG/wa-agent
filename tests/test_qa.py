@@ -86,6 +86,12 @@ class TestReply(Base):
         self.assertEqual(self.reply("Andi", "sudah dicoba tapi tetap error di menu upload", 3,
                                     bot[:50]), "jawaban_bot")
 
+    def test_jawaban_bot_dari_mesin_lain_dibuang(self):
+        self.msg("Andi", "Mau tanya, pengajuan SPOG masih pakai manifest lama gimana?", 1)
+        bot = ("Kasus seperti ini sudah beberapa kali masuk di catatan piket. Tanggal 08/12 "
+               "ada manifest lama, dan solusinya upload ulang.")
+        self.assertEqual(self.plain("kudeng", bot, 2, from_me=True), "jawaban_bot")
+
     def test_gelembung_beruntun_digabung(self):
         q = "Mau tanya, pengajuan SPOG masih pakai manifest lama gimana?"
         self.msg("Andi", q, 1)
