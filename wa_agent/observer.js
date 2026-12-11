@@ -63,9 +63,11 @@
   }
 
   // Ambil satu gelembung pesan. Kembalikan null kalau belum siap/sudah dilihat.
-  // Header chat grup memuat tautan "info grup".
+  // Header chat grup: sebentar berisi "klik di sini untuk melihat info grup",
+  // lalu berganti daftar anggota yang diakhiri "Anda"/"You" ("Rizki, Anda").
   function isGroupChat() {
-    return !!q(document, "group_header");
+    if (q(document, "group_header")) return true;
+    return headerTitles().some((t) => /,\s*(Anda|You)\s*$/i.test(t));
   }
 
   function iconsOf(node) {
@@ -308,6 +310,36 @@
             ancestor_id: idAnc ? idAnc.id : null,
           };
         });
+    },
+    // Untuk `doctor --buka`: kerangka HTML satu pesan. Teks diganti panjangnya,
+    // nilai atribut tidak dicetak kecuali yang aman (data-icon, role, dir).
+    messageSkeleton(index) {
+      const main = q(document, "main");
+      if (!main) return [];
+      const all = qa(main, "message");
+      const node = all.at(index);
+      if (!node) return [];
+      const lines = [];
+      const keep = new Set(["data-icon", "role", "dir", "data-testid"]);
+      const walk = (el, depth) => {
+        if (lines.length > 120) return;
+        const pad = "  ".repeat(depth);
+        if (el.nodeType === 3) {
+          const n = el.nodeValue.trim().length;
+          if (n) lines.push(`${pad}#teks(${n})`);
+          return;
+        }
+        if (el.nodeType !== 1) return;
+        const attrs = Array.from(el.attributes).map((a) => {
+          if (a.name === "class") return `class(${a.value.split(/\s+/).length})`;
+          if (keep.has(a.name)) return `${a.name}=${a.value.replace(/[0-9A-F]{12,}/g, "…").slice(0, 40)}`;
+          return a.name;
+        });
+        lines.push(`${pad}<${el.tagName.toLowerCase()}${attrs.length ? " " + attrs.join(" ") : ""}>`);
+        el.childNodes.forEach((c) => walk(c, depth + 1));
+      };
+      walk(node, 0);
+      return lines;
     },
     // Untuk `doctor --buka`: bentuk pesan terakhir tanpa isi teksnya.
     messageSample(n) {

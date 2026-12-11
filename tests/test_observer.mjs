@@ -129,6 +129,7 @@ const bubble = (id, text, tail) =>
   `<div data-id="${id}">${tail ? `<span data-icon="${tail}"></span>` : ""}` +
   `<div class="copyable-text" data-pre-plain-text="[09.00, 12/12/2026] X: ">` +
   `<span class="selectable-text">${text}</span></div></div>`;
+w.document.querySelector("#main header [title='Rizki, Anda']").remove();
 assert.equal(w.__waAgent.isGroupChat(), false);
 w.document.querySelector("#main header").insertAdjacentHTML("beforeend",
   `<span title="klik di sini untuk melihat info grup"></span>`);
@@ -148,6 +149,18 @@ assert.deepEqual(fresh.map((m) => [m.data_id, m.from_me, m.is_group, m.chat_name
   ["AC00000000000004", true, true, "Grup Kantor"],
 ]);
 assert.equal(w.__waAgent.lastOutgoingText(), "Lanjutan saya");
+
+// penanda grup kedua: daftar anggota diakhiri "Anda"
+w.document.querySelector("#main header [title*='info grup']").remove();
+assert.equal(w.__waAgent.isGroupChat(), false);
+w.document.querySelector("#main header").insertAdjacentHTML("beforeend", `<span title="Rizki, Anda"></span>`);
+assert.equal(w.__waAgent.isGroupChat(), true);
+
+// kerangka HTML: struktur terlihat, isi teks tidak
+const sk = w.__waAgent.messageSkeleton(-2).join("\n");
+assert.ok(sk.includes("data-icon=tail-out"));
+assert.ok(sk.includes("#teks(9)"));
+assert.ok(!sk.includes("Dari saya"));
 
 // pindah grup: id pesan yang sama di grup lain tetap direkam sekali di sana
 w.__waAgent.setChat(null);

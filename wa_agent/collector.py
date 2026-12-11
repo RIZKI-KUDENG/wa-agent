@@ -371,12 +371,17 @@ async def doctor(cfg: Config, buka: str | None = None) -> int:
                   await page.evaluate("window.__waAgent.headerTitles()"))
             await asyncio.sleep(3)
             print_report(await page.evaluate("window.__waAgent.selectorReport()"),
-                         {"main", "main_title", "message", "copyable", "text", "media", "composer"})
+                         {"main", "main_title", "group_header", "message", "copyable", "text",
+                          "media", "composer"})
+            print("chat grup terdeteksi:", await page.evaluate("window.__waAgent.isGroupChat()"))
             print("\ncontoh 5 pesan terakhir (isi tidak dicetak):")
             for m in await page.evaluate("window.__waAgent.messageSample(5)"):
                 sent, sender = parse_pre_text(m.get("pre_text"), cfg.date_order)
                 m["terbaca_sent_at"], m["terbaca_pengirim"] = sent, sender
                 print("  ", json.dumps(m, ensure_ascii=False))
+            print("\nkerangka HTML pesan terakhir (teks diganti panjangnya):")
+            for line in await page.evaluate("window.__waAgent.messageSkeleton(-1)"):
+                print("  ", line)
             print("\nstruktur DOM (untuk mencari id grup dan penanda pesan saya):")
             print(json.dumps(await page.evaluate("window.__waAgent.domProbe()"),
                              ensure_ascii=False, indent=1))
