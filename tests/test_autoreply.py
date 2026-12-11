@@ -109,6 +109,6 @@ class TestTemplate(unittest.TestCase):
              "jumlah": 1, "cocok": 1, "kata": 2},
         ]
         txt = autoreply.template_reply(rows)
-        self.assertTrue(txt.splitlines()[1].startswith("1. (30/06) error endorse pmku (56x)"))
+        self.assertTrue(txt.splitlines()[1].startswith("1) (30/06) error endorse pmku (56x)"))
         self.assertNotIn("cuaca", txt)
         self.assertIn("Belum ada kasus serupa", autoreply.template_reply(rows[2:]))

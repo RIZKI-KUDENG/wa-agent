@@ -191,7 +191,8 @@ def template_reply(rows: list[dict], n: int = 3) -> str:
             y, m, d = r["tanggal"].split("-")
             tgl = f"({d}/{m}) "
         extra = f" ({r['jumlah']}x)" if r.get("jumlah", 1) > 1 else ""
-        lines.append(f"{i}. {tgl}{r['permasalahan']}{extra}\n   → {r['tindak_lanjut'] or '-'}")
+        # "1. " di awal baris diubah WA jadi daftar bernomor (angkanya hilang dari teks), pakai "1)".
+        lines.append(f"{i}) {tgl}{r['permasalahan']}{extra}\n   → {r['tindak_lanjut'] or '-'}")
     return "\n".join(lines)
 
 
