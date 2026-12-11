@@ -1,0 +1,15 @@
+[Unit]
+Description=wa-agent: hapus pesan lebih tua dari retention_days
+
+[Service]
+Type=oneshot
+User=waagent
+Group=waagent
+WorkingDirectory=/opt/wa-agent
+ExecStart=/opt/wa-agent/venv/bin/python -m wa_agent -c /etc/wa-agent/config.toml purge
+UMask=0077
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+ReadWritePaths=/var/lib/wa-agent

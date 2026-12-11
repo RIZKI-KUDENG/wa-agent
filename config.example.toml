@@ -1,0 +1,43 @@
+# Salin ke /etc/wa-agent/config.toml lalu sesuaikan.
+
+[browser]
+# Profil browser = sesi WhatsApp. Siapa pun yang menyalin folder ini bisa
+# membuka WA kamu, jadi perlakukan seperti password.
+profile_dir = "/var/lib/wa-agent/profile"
+headless = true
+# WA Web menolak UA "HeadlessChrome", jadi pakai UA Chrome biasa.
+user_agent = "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36"
+qr_path = "/var/lib/wa-agent/qr.png"
+
+[storage]
+db_path = "/var/lib/wa-agent/wa.db"
+# Pesan lebih tua dari ini dihapus (UU PDP: simpan seperlunya).
+retention_days = 14
+
+[collector]
+# WAJIB diisi. Nama grup persis seperti yang tampil di WA Web.
+# Grup yang tidak ada di daftar ini tidak pernah dibuka dan tidak direkam.
+groups = [
+  "Contoh Grup Kantor",
+]
+# Jeda antar putaran cek (menit) + acak, supaya polanya tidak teratur.
+poll_minutes = 15
+jitter_minutes = 6
+# Kunjungi tiap grup minimal tiap N jam walau tidak ada badge belum dibaca
+# (penting kalau grup sudah kamu baca duluan di HP).
+full_visit_hours = 6
+# Maksimal scroll ke atas saat mengejar pesan yang terlewat.
+max_scroll_up = 15
+# Jam aktif (WIB). Di luar jam ini collector diam.
+active_hours = "06:30-22:00"
+timezone = "Asia/Jakarta"
+
+[filter]
+# Pesan yang setelah dinormalisasi lebih pendek dari ini dibuang.
+min_chars = 3
+# Teks yang sama di grup yang sama dalam jendela ini dianggap duplikat.
+dup_window_hours = 24
+# Urutan tanggal di atribut WA ("DMY" untuk HP berbahasa Indonesia).
+date_order = "DMY"
+# Tambahan kata "basa-basi" yang ikut dibuang (huruf kecil).
+extra_noise_words = []

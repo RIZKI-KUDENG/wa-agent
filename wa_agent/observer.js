@@ -1,0 +1,152 @@
+// Disuntikkan ke halaman WA Web lewat add_init_script.
+// Selector diisi dulu oleh Python ke window.__waAgentSelectors.
+// Pesan baru dikirim ke Python lewat window.__waAgentPush(batch).
+// Script ini HANYA membaca DOM. Tidak ada fungsi mengetik atau mengirim pesan.
+(() => {
+  if (window.__waAgent) return;
+
+  const S = () => window.__waAgentSelectors || {};
+  const seen = new Set();
+
+  function q(root, key) {
+    for (const sel of S()[key] || []) {
+      const el = root.querySelector(sel);
+      if (el) return el;
+    }
+    return null;
+  }
+
+  function qa(root, key) {
+    for (const sel of S()[key] || []) {
+      const els = root.querySelectorAll(sel);
+      if (els.length) return Array.from(els);
+    }
+    return [];
+  }
+
+  // Teks + emoji (WA merender emoji sebagai <img alt="😀">).
+  function textOf(el) {
+    let out = "";
+    const walk = (n) => {
+      if (n.nodeType === 3) out += n.nodeValue;
+      else if (n.nodeType === 1) {
+        if (n.tagName === "IMG" && n.alt) out += n.alt;
+        else if (n.tagName === "BR") out += "\n";
+        else n.childNodes.forEach(walk);
+      }
+    };
+    walk(el);
+    return out;
+  }
+
+  function chatName() {
+    const main = q(document, "main");
+    if (!main) return null;
+    const t = q(document, "main_title");
+    return t ? (t.getAttribute("title") || t.textContent || "").trim() : null;
+  }
+
+  // Ambil satu gelembung pesan. Kembalikan null kalau belum siap/sudah dilihat.
+  function extract(node) {
+    const id = node.getAttribute("data-id");
+    if (!id || seen.has(id)) return null;
+    const main = q(document, "main");
+    if (!main || !main.contains(node)) return null; // abaikan di luar panel chat
+    const copy = q(node, "copyable");
+    const hasMedia = !!q(node, "media");
+    let text = "";
+    let pre = null;
+    if (copy) {
+      pre = copy.getAttribute("data-pre-plain-text");
+      const tEl = q(copy, "text");
+      text = tEl ? textOf(tEl).trim() : "";
+      // Teks belum dirender: jangan tandai "seen", biar ditangkap scan berikutnya.
+      if (!text && !hasMedia) return null;
+    }
+    seen.add(id);
+    return { data_id: id, pre_text: pre, text, has_media: hasMedia, chat_name: chatName() };
+  }
+
+  function collect(root) {
+    const out = [];
+    const sels = S().message || [];
+    if (root.matches && sels.some((s) => root.matches(s))) {
+      const m = extract(root);
+      if (m) out.push(m);
+    }
+    for (const n of qa(root, "message")) {
+      const m = extract(n);
+      if (m) out.push(m);
+    }
+    return out;
+  }
+
+  function push(batch) {
+    if (batch.length && typeof window.__waAgentPush === "function") {
+      window.__waAgentPush(batch);
+    }
+  }
+
+  const observer = new MutationObserver((mutations) => {
+    const batch = [];
+    for (const m of mutations) {
+      for (const n of m.addedNodes) {
+        if (n.nodeType === 1) batch.push(...collect(n));
+      }
+    }
+    push(batch);
+  });
+
+  // Cari elemen yang bisa di-scroll di atas daftar pesan (tanpa selector khusus).
+  function scrollPanel() {
+    const first = qa(document, "message").find((n) => q(document, "main")?.contains(n));
+    let el = first ? first.parentElement : null;
+    while (el && el !== document.body) {
+      const st = getComputedStyle(el);
+      if (/(auto|scroll)/.test(st.overflowY) && el.scrollHeight > el.clientHeight) return el;
+      el = el.parentElement;
+    }
+    return null;
+  }
+
+  window.__waAgent = {
+    start() {
+      observer.observe(document.body, { childList: true, subtree: true });
+      return true;
+    },
+    // Rekam semua pesan yang sedang terlihat, kembalikan semua data-id terlihat.
+    scanVisible() {
+      const main = q(document, "main");
+      if (!main) return [];
+      push(collect(main));
+      return qa(main, "message").map((n) => n.getAttribute("data-id")).filter(Boolean);
+    },
+    // dir: -1 ke atas, +1 ke bawah. Kembalikan true kalau sudah mentok.
+    scroll(dir) {
+      const p = scrollPanel();
+      if (!p) return true;
+      const before = p.scrollTop;
+      p.scrollTop = before + dir * p.clientHeight * 0.8;
+      return p.scrollTop === before;
+    },
+    // Judul chat yang punya badge belum dibaca.
+    unreadChats() {
+      return qa(document, "chat_row")
+        .filter((row) => q(row, "unread_badge"))
+        .map((row) => {
+          const t = q(row, "chat_row_title");
+          return t ? t.getAttribute("title") : null;
+        })
+        .filter(Boolean);
+    },
+    currentChat: chatName,
+    // Untuk `doctor`: jumlah elemen per selector.
+    selectorReport() {
+      const r = {};
+      for (const [k, sels] of Object.entries(S())) {
+        r[k] = sels.map((s) => [s, document.querySelectorAll(s).length]);
+      }
+      return r;
+    },
+  };
+})();

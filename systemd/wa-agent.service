@@ -1,0 +1,27 @@
+[Unit]
+Description=wa-agent: pengumpul grup WhatsApp (baca saja)
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+User=waagent
+Group=waagent
+WorkingDirectory=/opt/wa-agent
+Environment=PLAYWRIGHT_BROWSERS_PATH=/opt/wa-agent/browsers
+Environment=PYTHONUNBUFFERED=1
+ExecStart=/opt/wa-agent/venv/bin/python -m wa_agent -c /etc/wa-agent/config.toml collect
+# Keluar tiap 12 jam lalu dinyalakan ulang dengan browser segar.
+Restart=always
+RestartSec=60
+# Exit 2 = perlu login QR ulang: jangan restart terus-menerus.
+RestartPreventExitStatus=2
+MemoryMax=1200M
+UMask=0077
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+ReadWritePaths=/var/lib/wa-agent
+
+[Install]
+WantedBy=multi-user.target
