@@ -105,7 +105,7 @@ def _chit_chat(t: str) -> bool:
 # Pembuka khas jawaban autoreply (template), untuk DB yang outbox-nya tidak
 # memuat jawaban itu (misal bot jalan di mesin lain).
 _BOT_RE = re.compile(
-    r"^(kasus seperti ini (sudah beberapa kali|pernah) masuk di (catatan piket|diskusi grup)"
+    r"^(dari catatan piket, kasus serupa|kasus seperti ini (sudah beberapa kali|pernah) masuk di (catatan piket|diskusi grup)"
     r"|saya belum menemukan kasus serupa|kasus serupa pernah masuk di catatan piket"
     r"|maaf, saya belum tahu pertanyaan yang mana)", re.I)
 
