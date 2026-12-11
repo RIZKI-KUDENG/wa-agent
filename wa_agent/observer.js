@@ -40,11 +40,23 @@
     return out;
   }
 
-  function chatName() {
+  // Semua teks kandidat judul di header chat. Header grup memuat nama grup
+  // dan daftar anggota ("Rizki, Anda"), jadi kembalikan semuanya.
+  function headerTitles() {
     const main = q(document, "main");
-    if (!main) return null;
-    const t = q(document, "main_title");
-    return t ? (t.getAttribute("title") || t.textContent || "").trim() : null;
+    if (!main) return [];
+    const out = [];
+    for (const sel of S().main_title || []) {
+      for (const el of document.querySelectorAll(sel)) {
+        const t = (el.getAttribute("title") || el.textContent || "").trim();
+        if (t && !out.includes(t)) out.push(t);
+      }
+    }
+    return out;
+  }
+
+  function chatName() {
+    return headerTitles()[0] || null;
   }
 
   // Ambil satu gelembung pesan. Kembalikan null kalau belum siap/sudah dilihat.
@@ -178,6 +190,53 @@
         .filter(Boolean);
     },
     currentChat: chatName,
+    headerTitles,
+    // Untuk `doctor --buka`: struktur DOM pesan tanpa isi teks.
+    domProbe() {
+      const main = q(document, "main");
+      if (!main) return null;
+      const short = (v) => (v.length > 70 ? v.slice(0, 70) + "…" : v);
+      const jidRe = /@(g\.us|c\.us|lid|s\.whatsapp\.net|newsletter|broadcast)/;
+      const mask = (v) => v.replace(/[0-9A-Za-z.\-]+(?=@)/g, "#");
+      // Atribut di #main yang mengandung JID (id grup / nomor), nilai disamarkan.
+      const jids = {};
+      for (const el of main.querySelectorAll("*")) {
+        for (const a of el.attributes) {
+          if (jidRe.test(a.value)) {
+            const k = `${el.tagName.toLowerCase()}[${a.name}] = ${short(mask(a.value))}`;
+            jids[k] = (jids[k] || 0) + 1;
+          }
+        }
+      }
+      const msgs = qa(main, "message").slice(-4).map((node) => {
+        const attrs = {};
+        for (const a of node.attributes) {
+          attrs[a.name] = a.name === "class" ? a.value.split(/\s+/).length + " class" : short(mask(a.value));
+        }
+        // Nama atribut data-*/aria-* di dalam gelembung (tanpa nilai, kecuali data-icon).
+        const names = new Set();
+        const icons = new Set();
+        const classes = new Set();
+        let up = node;
+        const anc = [];
+        for (let i = 0; i < 3 && up.parentElement; i++) {
+          up = up.parentElement;
+          anc.push(up.tagName.toLowerCase() + (up.getAttribute("role") ? `[role=${up.getAttribute("role")}]` : "") +
+                   Array.from(up.attributes).filter((a) => a.name.startsWith("data-")).map((a) => `[${a.name}]`).join(""));
+        }
+        for (const el of node.querySelectorAll("*")) {
+          for (const a of el.attributes) {
+            if (a.name.startsWith("data-") || a.name.startsWith("aria-") || a.name === "role") names.add(a.name);
+            if (a.name === "data-icon") icons.add(a.value);
+          }
+          for (const c of el.classList) if (/message|msg|in|out|tail/i.test(c) && c.length < 30) classes.add(c);
+        }
+        for (const c of node.classList) if (/message|msg|in|out|tail/i.test(c) && c.length < 30) classes.add(c);
+        return { attrs, ancestors: anc, child_attr_names: [...names].sort(),
+                 data_icons: [...icons].sort(), class_hints: [...classes].sort() };
+      });
+      return { header: headerTitles(), jid_attrs: jids, messages: msgs };
+    },
     outsideChat,
     inComposer,
     focusInComposer() {

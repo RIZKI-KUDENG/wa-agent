@@ -244,8 +244,8 @@ class Collector:
                 return False
         await loc.click()
         await self.pause(2, 4)
-        current = await page.evaluate("window.__waAgent.currentChat()")
-        if bool(current) and current.casefold() == name.casefold():
+        titles = await page.evaluate("window.__waAgent.headerTitles()")
+        if name.casefold() in {t.casefold() for t in titles}:
             return True
         log.warning("chat yang terbuka bukan %s; ditutup", name)
         await page.keyboard.press("Escape")
@@ -393,8 +393,8 @@ async def doctor(cfg: Config, buka: str | None = None) -> int:
             group = next(g for g in cfg.groups if g.casefold() == buka.casefold())
             print(f"\nmembuka grup: {group}")
             opened = await col.open_chat(page, group)
-            print("terbuka:", opened, "| judul header:",
-                  await page.evaluate("window.__waAgent.currentChat()"))
+            print("terbuka:", opened, "| teks header:",
+                  await page.evaluate("window.__waAgent.headerTitles()"))
             await asyncio.sleep(3)
             print_report(await page.evaluate("window.__waAgent.selectorReport()"),
                          {"main", "main_title", "message", "copyable", "text", "media", "composer"})
@@ -403,6 +403,9 @@ async def doctor(cfg: Config, buka: str | None = None) -> int:
                 sent, sender = parse_pre_text(m.get("pre_text"), cfg.date_order)
                 m["terbaca_sent_at"], m["terbaca_pengirim"] = sent, sender
                 print("  ", json.dumps(m, ensure_ascii=False))
+            print("\nstruktur DOM (untuk mencari id grup dan penanda pesan saya):")
+            print(json.dumps(await page.evaluate("window.__waAgent.domProbe()"),
+                             ensure_ascii=False, indent=1))
             if opened:
                 await page.keyboard.press("Escape")
             await col.clear_search(page)

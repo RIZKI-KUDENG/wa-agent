@@ -111,4 +111,12 @@ assert.equal(sample.length, 2);
 assert.equal(sample[1].data_id_bentuk, "true_…@g.us_…_…@c.us");
 assert.equal(sample[1].panjang_teks, "Siap, saya kirim 🙏".length);
 assert.ok(!JSON.stringify(sample).includes("Siap"));
+// header grup: nama grup dan daftar anggota sama-sama terbaca
+w.document.querySelector("#main header").insertAdjacentHTML("beforeend", `<span title="Rizki, Anda">Rizki, Anda</span>`);
+assert.deepEqual([...w.__waAgent.headerTitles()], ["Grup Kantor", "Rizki, Anda"]);
+const probe = w.__waAgent.domProbe();
+assert.deepEqual([...probe.header], ["Grup Kantor", "Rizki, Anda"]);
+assert.ok(Object.keys(probe.jid_attrs).some((k) => k.includes("#@g.us")));
+assert.ok(!JSON.stringify(probe).includes("120363"));
+assert.ok(!JSON.stringify(probe).includes("Siap"));
 console.log("observer.js: semua uji lolos");
