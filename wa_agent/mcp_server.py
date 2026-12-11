@@ -27,6 +27,8 @@ MAX_ROWS = 500
 BEAT_STALE_SECONDS = 60  # collector dianggap mati kalau tanda hidup lebih tua dari ini
 QUERY_TIMEOUT_SECONDS = 5  # query_baca dihentikan kalau lebih lama dari ini
 QUERY_MAX_SQL_CHARS = 10_000
+QUERY_MAX_VALUE_BYTES = 1_000_000  # batas string/blob per nilai, jaga RAM VPS 1 GB
+QUERY_MAX_CELL_CHARS = 2_000  # teks lebih panjang dipotong di hasil
 # Kolom yang tidak pernah keluar lewat query_baca (dibaca sebagai NULL).
 HIDDEN_COLUMNS = {("outbox", "token_hash"), ("kb_vec", "vec")}
 # PRAGMA yang hanya membaca; data_version dipakai FTS5 secara internal.
@@ -183,6 +185,7 @@ class Tools:
             c = sqlite3.connect(uri, uri=True)
         except sqlite3.OperationalError as e:
             raise ValueError(f"database tidak bisa dibuka: {e}") from None
+        c.setlimit(sqlite3.SQLITE_LIMIT_LENGTH, QUERY_MAX_VALUE_BYTES)
         c.execute("PRAGMA busy_timeout=5000")
         c.execute("PRAGMA query_only=ON")
         return c
@@ -208,6 +211,8 @@ class Tools:
     def _cell(v):
         if isinstance(v, bytes):
             return f"<blob {len(v)} byte>"
+        if isinstance(v, str) and len(v) > QUERY_MAX_CELL_CHARS:
+            return v[:QUERY_MAX_CELL_CHARS] + f"... <dipotong, total {len(v)} karakter>"
         return v
 
     def query_baca(self, sql: str, batas: int = 100) -> dict:
@@ -234,6 +239,9 @@ class Tools:
                 elif "interrupted" in msg:
                     msg = (f"query dihentikan karena lebih dari {QUERY_TIMEOUT_SECONDS} detik; "
                            "persempit filter atau tambah LIMIT")
+                elif "too big" in msg:
+                    msg = (f"nilai lebih dari {QUERY_MAX_VALUE_BYTES} byte ditolak supaya RAM aman; "
+                           "pakai substr() atau length()")
                 elif "not authorized" in msg:
                     msg = "ditolak: query_baca hanya boleh membaca (SELECT/WITH)"
                 raise ValueError(msg) from None

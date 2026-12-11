@@ -130,6 +130,15 @@ class TestTools(unittest.TestCase):
         finally:
             mcp_server.QUERY_TIMEOUT_SECONDS = old
 
+    def test_query_baca_batasi_ukuran(self):
+        with self.assertRaisesRegex(ValueError, "RAM"):
+            self.t.query_baca("SELECT randomblob(200000000)")
+        # printf yang melewati batas menghasilkan NULL, bukan string raksasa
+        self.assertEqual(self.t.query_baca("SELECT printf('%.*c', 300000000, 'x')")["baris"], [[None]])
+        v = self.t.query_baca("SELECT printf('%.*c', 5000, 'x')")["baris"][0][0]
+        self.assertTrue(v.startswith("x" * mcp_server.QUERY_MAX_CELL_CHARS))
+        self.assertIn("dipotong, total 5000", v)
+
     def test_query_baca_fts(self):
         c = db.connect(self.cfg.db_path)
         c.execute("INSERT INTO kb_piket_fts(rowid, permasalahan, tindak_lanjut, kategori) "
