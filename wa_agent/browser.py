@@ -7,7 +7,10 @@ import logging
 import os
 from pathlib import Path
 
-from playwright.async_api import BrowserContext, Page, async_playwright
+from typing import TYPE_CHECKING
+
+if TYPE_CHECKING:
+    from playwright.async_api import BrowserContext, Page
 
 from .config import Config
 from .selectors import SELECTORS
@@ -69,6 +72,7 @@ def _print_ascii_qr(data: str) -> None:
 
 async def login(cfg: Config, timeout_s: float = 300) -> bool:
     """Tampilkan QR (PNG + ASCII bila bisa) sampai HP menautkan perangkat."""
+    from playwright.async_api import async_playwright
     async with async_playwright() as p:
         ctx, page = await open_context(p, cfg)
         await page.goto(WA_URL, wait_until="domcontentloaded")

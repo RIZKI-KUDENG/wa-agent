@@ -13,8 +13,8 @@ ExecStart=/opt/wa-agent/venv/bin/python -m wa_agent -c /etc/wa-agent/config.toml
 # Keluar tiap 12 jam lalu dinyalakan ulang dengan browser segar.
 Restart=always
 RestartSec=60
-# Exit 2 = perlu login QR ulang: jangan restart terus-menerus.
-RestartPreventExitStatus=2
+# Exit 2 = perlu login QR ulang, 3 = config salah: jangan restart terus-menerus.
+RestartPreventExitStatus=2 3
 MemoryMax=1200M
 UMask=0077
 NoNewPrivileges=yes

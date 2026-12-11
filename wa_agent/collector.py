@@ -10,17 +10,23 @@ import json
 import logging
 import random
 import signal
+from collections import Counter
 from datetime import datetime, timedelta
 from zoneinfo import ZoneInfo
 
-from playwright.async_api import Page, async_playwright
+from typing import TYPE_CHECKING
+
+if TYPE_CHECKING:
+    from playwright.async_api import Page
 
 from . import db
 from .browser import WA_URL, first_match, open_context, wait_state
 from .config import Config
+from .filters import is_group_chat, parse_data_id
 
 log = logging.getLogger("wa_agent")
-EXIT_NEED_LOGIN = 2  # systemd: RestartPreventExitStatus=2
+EXIT_NEED_LOGIN = 2  # systemd: RestartPreventExitStatus=2 3
+EXIT_BAD_CONFIG = 3
 
 
 class Collector:
@@ -31,30 +37,73 @@ class Collector:
         self.visit_new: set[str] = set()  # id yang tersimpan selama kunjungan ini
         self.counts: dict[str, int] = {}
         self.stop = asyncio.Event()
+        # chat_id -> nama grup allowlist. Hanya pesan dari chat_id di sini yang disimpan.
+        # Nilainya nama grup persis seperti di config.
+        by_key = {g.casefold(): g for g in cfg.groups}
+        self.chat_map = {
+            cid: by_key[n.casefold()]
+            for cid, n in db.chat_groups(self.conn).items() if n.casefold() in by_key
+        }
+        self.visiting: str | None = None  # grup yang sedang dibuka
+        self.pending: dict[str, list[dict]] = {}  # pesan dari chat_id yang belum dikenal
+        self.used_search = False
 
     def now(self) -> datetime:
         return datetime.now(self.tz).replace(tzinfo=None, microsecond=0)
 
     # Dipanggil dari halaman lewat window.__waAgentPush(batch).
     def on_batch(self, batch: list[dict]) -> None:
-        now = self.now()
         for raw in batch:
-            try:
-                res = db.store(
-                    self.conn, raw, now,
-                    allowed_chats=self.cfg.allowed,
-                    min_chars=self.cfg.min_chars,
-                    dup_window_hours=self.cfg.dup_window_hours,
-                    date_order=self.cfg.date_order,
-                    extra_noise=self.cfg.extra_noise_words,
-                    max_age_days=self.cfg.retention_days,
-                )
-            except Exception:  # satu pesan aneh tidak boleh mematikan loop
-                log.exception("gagal menyimpan satu pesan")
+            pid = parse_data_id(raw.get("data_id") or "")
+            if pid and is_group_chat(pid.chat_id) and pid.chat_id not in self.chat_map \
+                    and self.visiting is not None:
+                # Belum tahu chat_id ini milik grup mana: tahan sampai learn_chat_id.
+                self.pending.setdefault(pid.chat_id, []).append(raw)
                 continue
-            self.counts[res] = self.counts.get(res, 0) + 1
-            if res == "stored":
-                self.visit_new.add(raw["data_id"])
+            self._store(raw)
+
+    def _store(self, raw: dict) -> None:
+        pid = parse_data_id(raw.get("data_id") or "")
+        # Nama chat diambil dari peta chat_id, bukan dari header halaman.
+        raw = {**raw, "chat_name": self.chat_map.get(pid.chat_id) if pid else None}
+        try:
+            res = db.store(
+                self.conn, raw, self.now(),
+                allowed_chats=self.cfg.allowed,
+                min_chars=self.cfg.min_chars,
+                dup_window_hours=self.cfg.dup_window_hours,
+                date_order=self.cfg.date_order,
+                extra_noise=self.cfg.extra_noise_words,
+                max_age_days=self.cfg.retention_days,
+            )
+        except Exception:  # satu pesan aneh tidak boleh mematikan loop
+            log.exception("gagal menyimpan satu pesan")
+            return
+        self.counts[res] = self.counts.get(res, 0) + 1
+        if res == "stored":
+            self.visit_new.add(raw["data_id"])
+
+    def learn_chat_id(self, ids: list[str], group: str) -> None:
+        """chat_id terbanyak di panel yang terbuka = chat_id grup ini."""
+        cids = Counter(
+            p.chat_id for p in map(parse_data_id, ids) if p and is_group_chat(p.chat_id)
+        )
+        if not cids:
+            return
+        cid = cids.most_common(1)[0][0]
+        for old in [k for k, v in self.chat_map.items() if v == group and k != cid]:
+            del self.chat_map[old]
+        self.chat_map[cid] = group
+        db.set_chat_group(self.conn, cid, group)
+        for raw in self.pending.pop(cid, []):
+            self._store(raw)
+
+    def flush_pending(self) -> None:
+        # Sisa pesan dari chat_id yang tidak dikenal: dicatat sebagai di luar allowlist.
+        pending, self.pending = self.pending, {}
+        for raws in pending.values():
+            for raw in raws:
+                self._store(raw)
 
     def in_active_hours(self) -> bool:
         a, b = self.cfg.active_start, self.cfg.active_end
@@ -70,16 +119,39 @@ class Collector:
     async def pause(self, lo: float, hi: float) -> None:
         await asyncio.sleep(random.uniform(lo, hi))
 
+    async def focus_search(self, page: Page) -> bool:
+        """Fokus ke kotak cari, dengan pengaman supaya tidak pernah mengetik di kolom pesan."""
+        box = await first_match(page, "search_box")
+        if not box:
+            log.warning("kotak cari tidak ditemukan; cek selectors.py")
+            return False
+        if not await box.evaluate("el => window.__waAgent.outsideChat(el)"):
+            log.error("selector search_box menunjuk ke panel chat; dibatalkan, cek selectors.py")
+            return False
+        await box.click()
+        if not await page.evaluate("window.__waAgent.focusOutsideChat()"):
+            log.error("fokus keyboard ada di panel chat; batal mengetik")
+            await page.keyboard.press("Escape")
+            return False
+        return True
+
+    async def clear_search(self, page: Page) -> None:
+        if not self.used_search:
+            return
+        self.used_search = False
+        if await self.focus_search(page):
+            await page.keyboard.press("Control+A")
+            await page.keyboard.press("Backspace")
+            await page.keyboard.press("Escape")
+
     async def open_chat(self, page: Page, name: str) -> bool:
         title_sel = f"#pane-side span[title={json.dumps(name)}]"
         loc = page.locator(title_sel).first
         if not await loc.count():
             # Grup tidak terlihat di daftar: pakai kotak cari (hanya mencari, tidak mengirim).
-            box = await first_match(page, "search_box")
-            if not box:
-                log.warning("kotak cari tidak ditemukan; cek selectors.py")
+            if not await self.focus_search(page):
                 return False
-            await box.click()
+            self.used_search = True
             await page.keyboard.type(name, delay=random.randint(60, 140))
             await self.pause(1.5, 3)
             loc = page.locator(title_sel).first
@@ -90,7 +162,11 @@ class Collector:
         await loc.click()
         await self.pause(2, 4)
         current = await page.evaluate("window.__waAgent.currentChat()")
-        return bool(current) and current.casefold() == name.casefold()
+        if bool(current) and current.casefold() == name.casefold():
+            return True
+        log.warning("chat yang terbuka bukan %s; ditutup", name)
+        await page.keyboard.press("Escape")
+        return False
 
     async def scan(self, page: Page) -> list[str]:
         return await page.evaluate("window.__waAgent.scanVisible()")
@@ -116,11 +192,18 @@ class Collector:
 
     async def visit(self, page: Page, group: str) -> None:
         self.visit_new = set()
-        if not await self.open_chat(page, group):
-            return
-        await self.read_open_chat(page)
-        db.mark_visited(self.conn, group, self.now())
-        await page.keyboard.press("Escape")  # tutup chat
+        self.visiting = group
+        try:
+            if not await self.open_chat(page, group):
+                return
+            self.learn_chat_id(await self.scan(page), group)
+            await self.read_open_chat(page)
+            db.mark_visited(self.conn, group, self.now())
+            await page.keyboard.press("Escape")  # tutup chat
+        finally:
+            self.visiting = None
+            self.flush_pending()
+            await self.clear_search(page)
         log.info("grup dikunjungi: %s, pesan baru tersimpan: %d", group, len(self.visit_new))
 
     async def cycle(self, page: Page) -> None:
@@ -140,11 +223,12 @@ class Collector:
     async def run(self, max_runtime_hours: float = 12) -> int:
         if not self.cfg.groups:
             log.error("collector.groups kosong. Isi allowlist grup dulu di config.")
-            return 1
+            return EXIT_BAD_CONFIG
         loop = asyncio.get_running_loop()
         for sig in (signal.SIGTERM, signal.SIGINT):
             loop.add_signal_handler(sig, self.stop.set)
         deadline = loop.time() + max_runtime_hours * 3600
+        from playwright.async_api import async_playwright
         async with async_playwright() as p:
             ctx, page = await open_context(p, self.cfg)
             await ctx.expose_function("__waAgentPush", self.on_batch)
@@ -179,6 +263,7 @@ class Collector:
 
 async def doctor(cfg: Config) -> int:
     """Cek selector tanpa membuka chat apa pun."""
+    from playwright.async_api import async_playwright
     async with async_playwright() as p:
         ctx, page = await open_context(p, cfg)
         await page.goto(WA_URL, wait_until="domcontentloaded")

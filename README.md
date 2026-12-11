@@ -24,7 +24,7 @@ gampang ditulis di Python.
 | `wa_agent/collector.py` | Loop pengumpul dan perintah `doctor` |
 | `config.example.toml` | Contoh konfigurasi |
 | `systemd/` | Service collector + timer retensi harian |
-| `tests/` | Uji filter, SQLite, dan observer.js (tanpa WhatsApp) |
+| `tests/` | Uji filter, SQLite, collector, dan observer.js (tanpa WhatsApp) |
 
 ## Setup di Ubuntu minimal (tanpa Docker)
 
@@ -85,6 +85,11 @@ Lalu isi `collector.groups` di `/etc/wa-agent/config.toml` dengan nama grup
 persis seperti di WA. Grup di luar daftar tidak pernah dibuka. Chat pribadi
 tidak pernah disimpan (dicek dari ID `@g.us`).
 
+Saat grup pertama kali dibuka, collector mencatat `chat_id` grup itu
+(tabel `chat_groups`). Setelah itu pesan dicocokkan ke allowlist lewat
+`chat_id`, bukan lewat judul header, jadi pesan tidak salah masuk grup
+walau header telat berganti saat pindah chat.
+
 ## Jalankan sebagai service
 
 ```bash
@@ -97,6 +102,8 @@ cd /opt/wa-agent && wa stats   # pesan per grup + yang dibuang
 
 Kalau sesi WA terputus, service berhenti dengan exit 2 dan tidak restart
 sendiri. Jalankan `wa login` lagi, lalu `sudo systemctl start wa-agent`.
+Kalau `collector.groups` kosong, service berhenti dengan exit 3 (juga tanpa
+restart).
 
 ## Cara kerja dan batasannya
 
@@ -114,6 +121,9 @@ sendiri. Jalankan `wa login` lagi, lalu `sudo systemctl start wa-agent`.
 - Pesan sangat panjang bisa terpotong di "Baca selengkapnya".
 - Waktu kirim diambil dari atribut `data-pre-plain-text`; formatnya ikut
   bahasa HP. Kalau gagal dibaca, `sent_at` kosong tapi `sent_at_raw` tetap ada.
+- Kotak cari hanya diketik setelah dicek bahwa elemen dan fokus keyboard
+  berada di luar panel chat dan kolom tulis pesan. Setelah dipakai, isinya
+  dikosongkan lagi supaya daftar chat tidak tersaring.
 - Selector WA Web bisa berubah kapan saja. Jalankan `doctor` kalau `stats`
   berhenti bertambah.
 
@@ -136,7 +146,7 @@ sendiri. Jalankan `wa login` lagi, lalu `sudo systemctl start wa-agent`.
 ## Uji tanpa WhatsApp
 
 ```bash
-python3 -m unittest discover -s tests -t .       # filter, parsing, SQLite
+python3 -m unittest discover -s tests -t .       # filter, parsing, SQLite, collector
 npm i jsdom && node tests/test_observer.mjs      # observer.js di DOM tiruan
 ```
 

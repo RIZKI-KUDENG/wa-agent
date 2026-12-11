@@ -33,7 +33,7 @@ w.__waAgentPush = (batch) => got.push(...batch);
 w.eval(readFileSync(new URL("../wa_agent/observer.js", import.meta.url), "utf8"));
 
 // scanVisible: tangkap pesan di #main saja, emoji ikut terbaca
-const ids = w.__waAgent.scanVisible();
+const ids = await w.__waAgent.scanVisible();
 assert.equal(ids.length, 1);
 assert.equal(got.length, 1);
 assert.equal(got[0].text, "Rapat jam 2 👍");
@@ -41,7 +41,7 @@ assert.equal(got[0].chat_name, "Grup Kantor");
 assert.equal(got[0].pre_text, "[10.15, 11/12/2026] Budi: ");
 
 // scan ulang tidak mengirim dobel
-w.__waAgent.scanVisible();
+await w.__waAgent.scanVisible();
 assert.equal(got.length, 1);
 
 // MutationObserver menangkap pesan baru
@@ -58,8 +58,38 @@ assert.deepEqual(got.map((m) => m.data_id.split("_")[2]), ["A1", "A2", "A3"]);
 assert.equal(got[2].has_media, true);
 // setelah teks muncul, scan berikutnya menangkapnya
 w.document.querySelector(`[data-id*="_A4_"] span.selectable-text`).textContent = "Revisi anggaran";
-w.__waAgent.scanVisible();
+await w.__waAgent.scanVisible();
 assert.equal(got.at(-1).text, "Revisi anggaran");
+
+// gelembung muncul dulu, isinya (copyable) dirender belakangan: tidak hilang
+list.insertAdjacentHTML("beforeend", `<div data-id="false_${G}_A5_6281@c.us"></div>`);
+await new Promise((r) => setTimeout(r, 20));
+assert.notEqual(got.at(-1).data_id.split("_")[2], "A5");
+w.document.querySelector(`[data-id*="_A5_"]`).insertAdjacentHTML("beforeend",
+  `<div class="copyable-text" data-pre-plain-text="[10.20, 11/12/2026] Budi: ">` +
+  `<span class="selectable-text">Isi telat dirender</span></div>`);
+await new Promise((r) => setTimeout(r, 20));
+assert.equal(got.at(-1).text, "Isi telat dirender");
+
+// scanVisible menunggu push (promise) selesai
+let resolved = false;
+w.__waAgentPush = (batch) => new Promise((r) => setTimeout(() => { got.push(...batch); resolved = true; r(); }, 10));
+list.insertAdjacentHTML("beforeend", msg("A6", "Pesan async"));
+await w.__waAgent.scanVisible();
+assert.equal(resolved, true);
+assert.equal(got.at(-1).text, "Pesan async");
+
+// pengaman kotak cari
+w.document.body.insertAdjacentHTML("beforeend",
+  `<div id="side"><div id="cari" contenteditable="true" tabindex="0"></div></div>`);
+w.document.querySelector("#main").insertAdjacentHTML("beforeend",
+  `<footer><div id="tulis" contenteditable="true" tabindex="0"></div></footer>`);
+assert.equal(w.__waAgent.outsideChat(w.document.getElementById("cari")), true);
+assert.equal(w.__waAgent.outsideChat(w.document.getElementById("tulis")), false);
+w.document.getElementById("tulis").focus();
+assert.equal(w.__waAgent.focusOutsideChat(), false);
+w.document.getElementById("cari").focus();
+assert.equal(w.__waAgent.focusOutsideChat(), true);
 
 // daftar chat belum dibaca
 assert.deepEqual([...w.__waAgent.unreadChats()], ["Grup Kantor"]);
