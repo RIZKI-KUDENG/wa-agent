@@ -9,6 +9,8 @@ Group=waagent
 WorkingDirectory=/opt/wa-agent
 Environment=PLAYWRIGHT_BROWSERS_PATH=/opt/wa-agent/browsers
 Environment=PYTHONUNBUFFERED=1
+# ANTHROPIC_API_KEY untuk autoreply (opsional, chmod 600, milik root)
+EnvironmentFile=-/etc/wa-agent/secrets.env
 ExecStart=/opt/wa-agent/venv/bin/python -m wa_agent -c /etc/wa-agent/config.toml collect
 # Keluar tiap 12 jam lalu dinyalakan ulang dengan browser segar.
 Restart=always

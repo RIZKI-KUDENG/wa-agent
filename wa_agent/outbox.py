@@ -51,6 +51,10 @@ def _clean(text: str) -> str:
 
 def init(conn: sqlite3.Connection) -> None:
     conn.executescript(SCHEMA)
+    cols = {r[1] for r in conn.execute("PRAGMA table_info(outbox)")}
+    if "sumber" not in cols:  # migrasi DB lama
+        conn.execute("ALTER TABLE outbox ADD COLUMN sumber TEXT NOT NULL DEFAULT 'manual'")
+        conn.commit()
 
 
 def propose(conn: sqlite3.Connection, chat_name: str, text: str, now: datetime,
@@ -75,7 +79,7 @@ def count_today(conn: sqlite3.Connection, now: datetime) -> int:
     day = now.strftime("%Y-%m-%d")
     return conn.execute(
         "SELECT COUNT(*) FROM outbox WHERE status IN ('disetujui','mengirim','terkirim') "
-        "AND substr(approved_at, 1, 10) = ?", (day,)
+        "AND sumber = 'manual' AND substr(approved_at, 1, 10) = ?", (day,)
     ).fetchone()[0]
 
 
@@ -98,6 +102,26 @@ def approve(conn: sqlite3.Connection, msg_id: int, token: str, text: str, now: d
     conn.execute("UPDATE outbox SET status='disetujui', approved_at=? WHERE id=? AND status='menunggu'",
                  (_ts(now), msg_id))
     conn.commit()
+
+
+def enqueue_auto(conn: sqlite3.Connection, chat_name: str, text: str, now: datetime,
+                 *, max_chars: int = 2000) -> int:
+    """Pesan jawaban otomatis (autoreply): langsung 'disetujui', tanpa token.
+
+    Batas hariannya diatur terpisah di autoreply.max_per_day.
+    """
+    text = _clean(text)
+    if not text:
+        raise OutboxError("teks kosong")
+    if len(text) > max_chars:
+        raise OutboxError(f"teks terlalu panjang ({len(text)} > {max_chars} karakter)")
+    cur = conn.execute(
+        "INSERT INTO outbox(chat_name, text, text_hash, token_hash, status, created_at, "
+        "approved_at, sumber) VALUES (?, ?, ?, '', 'disetujui', ?, ?, 'auto')",
+        (chat_name, text, _h(text), _ts(now), _ts(now)),
+    )
+    conn.commit()
+    return cur.lastrowid
 
 
 def cancel(conn: sqlite3.Connection, msg_id: int, now: datetime) -> bool:

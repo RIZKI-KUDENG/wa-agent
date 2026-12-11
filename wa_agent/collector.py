@@ -19,7 +19,7 @@ from typing import TYPE_CHECKING
 if TYPE_CHECKING:
     from playwright.async_api import Page
 
-from . import db, outbox
+from . import autoreply, db, kb, outbox
 from .browser import WA_URL, first_match, open_context, wait_state
 from .config import Config
 from .filters import group_chat_id, identify, msg_uid, parse_pre_text
@@ -51,6 +51,9 @@ class Collector:
         self.last_attempt: dict[str, float] = {}  # grup -> waktu monotonic kunjungan terakhir
         self.clock = time.monotonic
         self.outbox_done = 0  # jumlah pesan outbox yang sudah diproses (terkirim/gagal)
+        self.pending_auto: list[autoreply.Trigger] = []  # tag yang perlu dijawab
+        self.tasks: set[asyncio.Task] = set()  # tugas latar (autoreply, sinkron KB)
+        self.kb_syncing = False
 
     def now(self) -> datetime:
         return datetime.now(self.tz).replace(tzinfo=None, microsecond=0)
@@ -78,7 +81,59 @@ class Collector:
             return
         self.counts[res] = self.counts.get(res, 0) + 1
         if res == "stored":
-            self.visit_new.add(msg_uid(identify(raw), raw["data_id"]))
+            pid = identify(raw)
+            uid = msg_uid(pid, raw["data_id"])
+            self.visit_new.add(uid)
+            if self.cfg.autoreply_enabled:
+                sent_at, sender = parse_pre_text(raw.get("pre_text"), self.cfg.date_order)
+                if autoreply.is_trigger(
+                        self.cfg, chat_name=raw.get("chat_name") or "", sender_name=sender,
+                        from_me=pid.from_me, text=raw.get("text") or "", sent_at=sent_at,
+                        now=self.now()):
+                    log.info("autoreply: tag dari %s di %s", sender, raw.get("chat_name"))
+                    self.pending_auto.append(
+                        autoreply.Trigger(uid, raw["chat_name"], raw["text"]))
+
+    # --- tugas latar: jawab tag dan sinkron basis pengetahuan ----------------
+    def _spawn(self, coro) -> None:
+        t = asyncio.create_task(coro)
+        self.tasks.add(t)
+        t.add_done_callback(self.tasks.discard)
+
+    async def _answer(self, trig: autoreply.Trigger) -> None:
+        try:
+            await asyncio.to_thread(autoreply.handle, self.cfg, trig, self.now())
+        except Exception:
+            log.exception("autoreply gagal")
+
+    async def _kb_sync(self) -> None:
+        def work():
+            conn = db.connect(self.cfg.db_path)
+            try:
+                return kb.sync(conn, self.cfg.kb_sheets, self.now())
+            finally:
+                conn.close()
+        try:
+            log.info("basis pengetahuan: sinkron %d sheet", len(self.cfg.kb_sheets))
+            log.info("basis pengetahuan: %s", await asyncio.to_thread(work))
+        except Exception:
+            log.exception("sinkron basis pengetahuan gagal")
+        finally:
+            self.kb_syncing = False
+
+    def background(self) -> None:
+        """Mulai jawaban untuk tag baru, dan sinkron KB kalau sudah waktunya."""
+        while self.pending_auto:
+            self._spawn(self._answer(self.pending_auto.pop(0)))
+        if self.cfg.kb_sheets and not self.kb_syncing:
+            last = kb.last_sync(self.conn)
+            if last is None or self.now() - last >= timedelta(hours=self.cfg.kb_refresh_hours):
+                self.kb_syncing = True
+                self._spawn(self._kb_sync())
+
+    async def wait_background(self, timeout: float = 180) -> None:
+        if self.tasks:
+            await asyncio.wait(set(self.tasks), timeout=timeout)
 
     def uids(self, ids: list[str], group: str) -> list[str]:
         """data-id yang terlihat di layar -> kunci msg_id di DB."""
@@ -112,6 +167,7 @@ class Collector:
     async def drain_outbox(self, page: Page, limit: int = 5) -> None:
         """Kirim pesan disetujui yang sudah boleh dikirim (jeda antar kirim tetap berlaku)."""
         db.beat(self.conn, self.now())  # MCP memakai ini untuk tahu collector hidup
+        self.background()
         if not self.cfg.send_enabled:
             return
         for _ in range(limit):
@@ -208,9 +264,6 @@ class Collector:
         if not self.used_search:
             return
         self.used_search = False
-        self.last_attempt: dict[str, float] = {}  # grup -> waktu monotonic kunjungan terakhir
-        self.clock = time.monotonic
-        self.outbox_done = 0  # jumlah pesan outbox yang sudah diproses (terkirim/gagal)
         if await self.focus_search(page):
             await page.keyboard.press("ControlOrMeta+A")
             await page.keyboard.press("Backspace")
@@ -351,6 +404,8 @@ class Collector:
                 if once:
                     # Mode uji: kirim outbox, kunjungi semua grup allowlist sekali, lalu keluar.
                     await self.cycle(page, force=True)
+                    self.background()
+                    await self.wait_background()
                     await self.drain_outbox(page)
                     break
                 if self.in_active_hours():

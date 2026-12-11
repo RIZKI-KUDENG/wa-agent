@@ -5,7 +5,7 @@ import os
 import sqlite3
 from datetime import datetime, timedelta
 
-from . import outbox
+from . import autoreply, kb, outbox
 from .filters import classify, identify, msg_uid, parse_pre_text, text_hash
 
 SCHEMA = """
@@ -69,6 +69,8 @@ def connect(path: str) -> sqlite3.Connection:
     conn.execute("PRAGMA secure_delete=ON")  # isi yang dihapus ditimpa nol
     conn.executescript(SCHEMA)
     outbox.init(conn)
+    kb.init(conn)
+    autoreply.init(conn)
     if path != ":memory:":
         os.chmod(path, 0o600)
     return conn

@@ -16,7 +16,7 @@ from contextlib import closing
 from datetime import datetime
 from zoneinfo import ZoneInfo
 
-from . import db, outbox
+from . import db, kb, outbox
 from .config import Config
 
 log = logging.getLogger("wa_agent.mcp")
@@ -31,6 +31,8 @@ Server ini berisi pesan grup WhatsApp kerja milik pengguna (hanya grup di allowl
   "Kirim pesan ini?", lalu panggil lagi dengan id_usulan, token, dan teks yang sama
   HANYA setelah pengguna menjawab setuju di pesan berikutnya. Jangan pernah
   menyetujui di giliran yang sama dengan usulan, dan jangan mengirim tanpa diminta.
+- cari_catatan_piket mencari kasus helpdesk lama (FORM PIKET): permasalahan dan
+  tindak lanjutnya. Pakai untuk menjawab pertanyaan soal kendala aplikasi.
 """
 
 
@@ -139,7 +141,18 @@ class Tools:
 
     def statistik(self) -> dict:
         with closing(self._conn()) as c:
-            return db.stats(c)
+            st = db.stats(c)
+            st["catatan_piket"] = kb.stats(c)
+            return st
+
+    def cari_catatan_piket(self, kata: str, batas: int = 12) -> list[dict]:
+        if not kb.terms(kata or ""):
+            raise ValueError("kata pencarian kosong atau hanya kata umum")
+        keep = ("tanggal", "kode_pelabuhan", "kategori", "sub_kategori", "prioritas",
+                "permasalahan", "tindak_lanjut", "hasil", "catatan", "petugas", "jumlah")
+        with closing(self._conn()) as c:
+            return [{k: r.get(k) for k in keep}
+                    for r in kb.search(c, kata, max(1, min(int(batas), 50)))]
 
     # --- tulis ke DB ------------------------------------------------------
     def tandai_diringkas(self, ids: list[int]) -> dict:
@@ -242,6 +255,13 @@ def build_server(cfg: Config):
     def statistik() -> dict:
         """Jumlah pesan per grup dan jumlah pesan yang dibuang filter per alasan."""
         return call(t.statistik)
+
+    @server.tool(annotations=ro)
+    def cari_catatan_piket(kata: str, batas: int = 12) -> list[dict]:
+        """Cari kasus helpdesk lama di catatan FORM PIKET 2026 (permasalahan -> tindak lanjut),
+        paling mirip dulu. kata: kata kunci kendala, misal "double billing" atau
+        "endorse pmku error". `jumlah` = berapa kali kasus yang sama tercatat. batas maks 50."""
+        return call(t.cari_catatan_piket, kata, batas)
 
     @server.tool(annotations=ToolAnnotations(read_only_hint=False, destructive_hint=False,
                                              idempotent_hint=True, open_world_hint=False))

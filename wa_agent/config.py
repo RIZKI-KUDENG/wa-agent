@@ -42,6 +42,20 @@ class Config:
     mcp_port: int = 8765
     mcp_path: str = ""
     mcp_allowed_hosts: list[str] = field(default_factory=list)
+    # [kb]
+    kb_sheets: list[str] = field(default_factory=list)
+    kb_refresh_hours: float = 6
+    # [autoreply]
+    autoreply_enabled: bool = False
+    autoreply_senders: list[str] = field(default_factory=list)
+    autoreply_mention: list[str] = field(default_factory=list)
+    autoreply_groups: list[str] = field(default_factory=list)
+    autoreply_max_age_minutes: float = 30
+    autoreply_max_per_day: int = 30
+    autoreply_mode: str = "template"  # template (tanpa AI) | claude (butuh ANTHROPIC_API_KEY)
+    autoreply_model: str = "claude-opus-5-5"
+    autoreply_effort: str = "medium"
+    autoreply_top_k: int = 12
 
     @property
     def allowed(self) -> set[str]:
@@ -60,6 +74,7 @@ def load(path: str) -> Config:
         d = tomllib.load(f)
     b, s, c, fl = d.get("browser", {}), d.get("storage", {}), d.get("collector", {}), d.get("filter", {})
     se, m = d.get("send", {}), d.get("mcp", {})
+    k, ar = d.get("kb", {}), d.get("autoreply", {})
     start, end = _parse_hours(c.get("active_hours"))
     base = os.path.dirname(os.path.abspath(path))
 
@@ -100,4 +115,16 @@ def load(path: str) -> Config:
         mcp_port=int(m.get("port", 8765)),
         mcp_path=m.get("path", ""),
         mcp_allowed_hosts=list(m.get("allowed_hosts", [])),
+        kb_sheets=[x.strip() for x in k.get("sheets", []) if x.strip()],
+        kb_refresh_hours=float(k.get("refresh_hours", 6)),
+        autoreply_enabled=bool(ar.get("enabled", False)),
+        autoreply_senders=[x for x in ar.get("senders", []) if x.strip()],
+        autoreply_mention=[x for x in ar.get("mention", []) if x.strip()],
+        autoreply_groups=[x for x in ar.get("groups", []) if x.strip()],
+        autoreply_max_age_minutes=float(ar.get("max_age_minutes", 30)),
+        autoreply_max_per_day=int(ar.get("max_per_day", 30)),
+        autoreply_mode=ar.get("mode", "template"),
+        autoreply_model=ar.get("model", "claude-opus-5-5"),
+        autoreply_effort=ar.get("effort", "medium"),
+        autoreply_top_k=int(ar.get("top_k", 12)),
     )
