@@ -60,6 +60,21 @@ class TestTools(unittest.TestCase):
         self.assertEqual(r["status"], "disetujui")
         self.assertEqual(self.t.status_pesan(u["id_usulan"])["status"], "disetujui")
 
+    def test_beri_tahu_kalau_collector_mati(self):
+        u = self.t.kirim_pesan("Grup A", "pesan satu")
+        r = self.t.kirim_pesan("Grup A", u["teks"], u["id_usulan"], u["token"])
+        self.assertFalse(r["collector_aktif"])
+        self.assertIn("TIDAK sedang jalan", r["catatan"])
+        self.assertFalse(self.t.status_pesan(u["id_usulan"])["collector_aktif"])
+        # collector hidup: tanda hidup baru
+        c = db.connect(self.cfg.db_path)
+        db.beat(c, self.t.now())
+        c.close()
+        u = self.t.kirim_pesan("Grup A", "pesan dua")
+        r = self.t.kirim_pesan("Grup A", u["teks"], u["id_usulan"], u["token"])
+        self.assertTrue(r["collector_aktif"])
+        self.assertTrue(self.t.status_pesan(u["id_usulan"])["collector_aktif"])
+
     def test_kirim_ditolak(self):
         with self.assertRaisesRegex(ValueError, "belum pernah dibuka"):
             self.t.kirim_pesan("Grup B", "halo semua")

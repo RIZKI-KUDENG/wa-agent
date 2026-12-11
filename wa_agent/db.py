@@ -48,6 +48,12 @@ CREATE TABLE IF NOT EXISTS chat_visits (
     chat_name  TEXT PRIMARY KEY,
     visited_at TEXT NOT NULL
 );
+
+-- Tanda "collector masih hidup", dibaca MCP server.
+CREATE TABLE IF NOT EXISTS heartbeat (
+    name TEXT PRIMARY KEY,
+    at   TEXT NOT NULL
+);
 """
 
 TS_FMT = "%Y-%m-%dT%H:%M:%S"
@@ -159,6 +165,20 @@ def set_chat_group(conn: sqlite3.Connection, chat_id: str, chat_name: str) -> No
         (chat_id, chat_name),
     )
     conn.commit()
+
+
+def beat(conn: sqlite3.Connection, now: datetime, name: str = "collector") -> None:
+    conn.execute(
+        "INSERT INTO heartbeat(name, at) VALUES (?, ?) "
+        "ON CONFLICT(name) DO UPDATE SET at = excluded.at",
+        (name, now.strftime(TS_FMT)),
+    )
+    conn.commit()
+
+
+def last_beat(conn: sqlite3.Connection, name: str = "collector") -> datetime | None:
+    row = conn.execute("SELECT at FROM heartbeat WHERE name = ?", (name,)).fetchone()
+    return datetime.strptime(row[0], TS_FMT) if row else None
 
 
 def mark_visited(conn: sqlite3.Connection, chat_name: str, now: datetime) -> None:

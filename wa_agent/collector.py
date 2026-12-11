@@ -111,6 +111,7 @@ class Collector:
 
     async def drain_outbox(self, page: Page, limit: int = 5) -> None:
         """Kirim pesan disetujui yang sudah boleh dikirim (jeda antar kirim tetap berlaku)."""
+        db.beat(self.conn, self.now())  # MCP memakai ini untuk tahu collector hidup
         if not self.cfg.send_enabled:
             return
         for _ in range(limit):
