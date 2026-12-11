@@ -100,7 +100,8 @@ enabled = false
 mode = "template"
 # Nama pengirim persis seperti di WA Web (nama kontak tersimpan).
 senders = ["Rizki Arya"]
-# Teks tag yang menandakan akun ini disebut, mis. "@kudeng" atau "@62812...".
+# Teks tag yang menandakan akun ini disebut. Di WA Web, tag ke akun sendiri
+# tampil sebagai NAMA PROFIL akun ini (bukan nama kontak di HP orang lain).
 # Kalau belum tahu bentuknya: log collector mencatat tag yang tidak cocok.
 mention = ["@kudeng"]
 # Kosong = semua grup di collector.groups.
