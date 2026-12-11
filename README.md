@@ -175,6 +175,27 @@ Tool yang tersedia:
 | `tandai_diringkas` | Isi `summarized_at` (hanya DB, tidak menyentuh WA) |
 | `kirim_pesan` | Usulkan lalu setujui pesan ke grup allowlist |
 | `status_pesan`, `batalkan_pesan` | Pantau atau batalkan usulan |
+| `skema_db` | Daftar tabel wa.db, kolom, dan jumlah baris |
+| `query_baca` | Satu query `SELECT`/`WITH` bebas ke wa.db, hanya baca |
+
+### Query baca ke wa.db
+
+`query_baca(sql, batas)` supaya agen bisa langsung menjawab soal isi DB
+(autoreply, outbox, messages, catatan piket) tanpa kamu cek manual di VPS.
+
+- Koneksi terpisah, dibuka `mode=ro` + `PRAGMA query_only`. Authorizer SQLite
+  hanya mengizinkan baca: `INSERT`/`UPDATE`/`DELETE`, `ATTACH`, `PRAGMA` yang
+  mengubah, dan `load_extension` ditolak. Satu statement per panggilan.
+- Maksimal 500 baris (default 100) dan 5 detik; lewat dari itu query dihentikan.
+- `outbox.token_hash` dan `kb_vec.vec` selalu keluar `NULL`, blob lain hanya
+  ditulis ukurannya.
+- Waktu tersimpan sebagai teks ISO WIB, misal `2026-12-11T08:00:00`.
+
+Contoh: `SELECT status, COUNT(*) FROM autoreply GROUP BY status` atau
+`SELECT id, chat_name, status, error FROM outbox ORDER BY id DESC LIMIT 20`.
+
+Isi pesan tetap ikut terkirim ke penyedia model saat agen membacanya, sama
+seperti `baca_pesan`.
 
 ### Cara kirim bekerja
 
