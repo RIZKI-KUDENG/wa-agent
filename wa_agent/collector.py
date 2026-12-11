@@ -27,6 +27,7 @@ from .filters import group_chat_id, identify, msg_uid, parse_pre_text
 log = logging.getLogger("wa_agent")
 EXIT_NEED_LOGIN = 2  # systemd: RestartPreventExitStatus=2 3
 EXIT_BAD_CONFIG = 3
+OUTBOX_TICK = 3  # detik antar cek antrean pesan keluar
 
 
 def same_text(a: str, b: str) -> bool:
@@ -49,6 +50,7 @@ class Collector:
         self.used_search = False
         self.last_attempt: dict[str, float] = {}  # grup -> waktu monotonic kunjungan terakhir
         self.clock = time.monotonic
+        self.outbox_done = 0  # jumlah pesan outbox yang sudah diproses (terkirim/gagal)
 
     def now(self) -> datetime:
         return datetime.now(self.tz).replace(tzinfo=None, microsecond=0)
@@ -104,7 +106,22 @@ class Collector:
             log.exception("outbox #%d: error saat mengirim", row["id"])
             ok, err = False, f"error: {type(e).__name__}"
         outbox.finish(self.conn, row["id"], ok, self.now(), err)
+        self.outbox_done += 1
         log.info("outbox #%d: %s", row["id"], "terkirim" if ok else f"gagal ({err})")
+
+    async def drain_outbox(self, page: Page, limit: int = 5) -> None:
+        """Kirim pesan disetujui yang sudah boleh dikirim (jeda antar kirim tetap berlaku)."""
+        if not self.cfg.send_enabled:
+            return
+        for _ in range(limit):
+            before = self.outbox_done
+            try:
+                await self.process_outbox(page)
+            except Exception:
+                log.exception("outbox gagal diproses")
+                return
+            if self.outbox_done == before:
+                return
 
     async def send_one(self, page: Page, row) -> tuple[bool, str | None]:
         group = self.by_key.get(row["chat_name"].casefold())
@@ -192,6 +209,7 @@ class Collector:
         self.used_search = False
         self.last_attempt: dict[str, float] = {}  # grup -> waktu monotonic kunjungan terakhir
         self.clock = time.monotonic
+        self.outbox_done = 0  # jumlah pesan outbox yang sudah diproses (terkirim/gagal)
         if await self.focus_search(page):
             await page.keyboard.press("ControlOrMeta+A")
             await page.keyboard.press("Backspace")
@@ -319,7 +337,7 @@ class Collector:
                 log.error("belum login (status: %s). Jalankan: python -m wa_agent login", state)
                 await ctx.close()
                 return EXIT_NEED_LOGIN
-            await self.pause(10, 20)  # biarkan WA selesai sinkron
+            await self.pause(6, 10)  # biarkan WA selesai sinkron
             await page.evaluate("window.__waAgent.start()")
             log.info("collector jalan, %d grup di allowlist", len(self.cfg.groups))
             while not self.stop.is_set() and loop.time() < deadline:
@@ -327,10 +345,12 @@ class Collector:
                     log.error("sesi WA terputus (QR muncul). Perlu login ulang.")
                     await ctx.close()
                     return EXIT_NEED_LOGIN
+                # Pesan yang sudah disetujui didahulukan sebelum membaca grup.
+                await self.drain_outbox(page)
                 if once:
-                    # Mode uji: kunjungi semua grup allowlist sekali, kirim outbox, lalu keluar.
+                    # Mode uji: kirim outbox, kunjungi semua grup allowlist sekali, lalu keluar.
                     await self.cycle(page, force=True)
-                    await self.process_outbox(page)
+                    await self.drain_outbox(page)
                     break
                 if self.in_active_hours():
                     try:
@@ -341,23 +361,23 @@ class Collector:
                     log.info("di luar jam aktif; menunggu")
                 wait = (self.cfg.poll_minutes + random.uniform(0, self.cfg.jitter_minutes)) * 60
                 until = loop.time() + wait
-                # Sambil menunggu putaran berikutnya: kirim outbox, dan kalau mode
-                # hampir realtime aktif, cek badge tiap watch_seconds.
+                # Sambil menunggu putaran berikutnya: cek outbox tiap OUTBOX_TICK
+                # detik (query DB, murah), dan kalau mode hampir realtime aktif,
+                # cek badge tiap watch_seconds.
                 watch = self.cfg.watch_seconds
-                tick = min(20.0, watch) if watch > 0 else 20.0
+                next_watch = loop.time()
                 while not self.stop.is_set() and loop.time() < until:
-                    try:
-                        await self.process_outbox(page)
-                    except Exception:
-                        log.exception("outbox gagal diproses")
-                    if watch > 0 and self.in_active_hours():
+                    await self.drain_outbox(page)
+                    if watch > 0 and loop.time() >= next_watch and self.in_active_hours():
+                        next_watch = loop.time() + watch
                         try:
                             await self.watch_badges(page)
                         except Exception:
                             log.exception("cek badge gagal")
                     try:
-                        await asyncio.wait_for(self.stop.wait(),
-                                               timeout=max(0.1, min(tick, until - loop.time())))
+                        await asyncio.wait_for(
+                            self.stop.wait(),
+                            timeout=max(0.1, min(OUTBOX_TICK, until - loop.time())))
                     except asyncio.TimeoutError:
                         pass
             await ctx.close()

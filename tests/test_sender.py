@@ -133,3 +133,24 @@ class TestSend(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class TestDrain(TestSend):
+    def test_kosongkan_antrean_dengan_jeda(self):
+        a = self.approved("Pesan satu")
+        b = self.approved("Pesan dua")
+        page = FakeWA()
+        asyncio.run(self.c.drain_outbox(page))
+        # min_gap_seconds = 0 di setUp: dua-duanya langsung terkirim
+        self.assertEqual(page.sent, ["Pesan satu", "Pesan dua"])
+        self.assertEqual(outbox.get(self.c.conn, a)["status"], "terkirim")
+        self.assertEqual(outbox.get(self.c.conn, b)["status"], "terkirim")
+
+    def test_jeda_antar_kirim_tetap_berlaku(self):
+        self.c.cfg.send_min_gap_seconds = 60
+        self.approved("Pesan satu")
+        b = self.approved("Pesan dua")
+        page = FakeWA()
+        asyncio.run(self.c.drain_outbox(page))
+        self.assertEqual(page.sent, ["Pesan satu"])
+        self.assertEqual(outbox.get(self.c.conn, b)["status"], "disetujui")
