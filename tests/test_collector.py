@@ -19,7 +19,7 @@ def make_cfg():
         retention_days=14, groups=["Grup A", "Grup B"], poll_minutes=15, jitter_minutes=0,
         full_visit_hours=6, max_scroll_up=3, active_start=None, active_end=None,
         timezone="Asia/Jakarta", min_chars=3, dup_window_hours=24, date_order="DMY",
-        extra_noise_words=set(), kb_sheets=[], kb_service_account_file="", autoreply_enabled=False,
+        extra_noise_words=set(), kb_sheets=[], kb_service_account_file="", kb_embedding_dir="", autoreply_enabled=False,
     ))
     return c
 

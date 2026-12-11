@@ -80,8 +80,13 @@ allowed_hosts = []
 # Tab harian (nama tab = tanggal, mis. "05.01.2026") diindeks; nama/nomor
 # pelapor tidak disimpan. Uji: wa-agent kb-sync, wa-agent kb-cari "double billing".
 sheets = []
-# Unduh ulang tiap N jam (dikerjakan collector di latar).
+# Unduh ulang tiap N jam (dikerjakan collector di latar). 0 = mati: data hanya
+# berubah lewat `wa-agent kb-sync` atau `wa-agent kb-impor`.
 refresh_hours = 6
+# Folder model embedding statis (tokenizer.json, emb_int8.npy, emb_scale.npy)
+# untuk pencarian berdasarkan makna, digabung dengan BM25. Kosong = BM25 saja.
+# Butuh: pip install "wa-agent[embed]". Cara membuat folder ini: lihat README.
+embedding_dir = ""
 # Kunci JSON service account Google (chmod 600, milik waagent). Kosong = link publik.
 service_account_file = ""
 

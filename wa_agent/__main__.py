@@ -78,8 +78,10 @@ def main() -> int:
         res = kb.sync(conn, [args.sheet], now, fetch=lambda sid: data)
         print(json.dumps(res, indent=2, ensure_ascii=False))
     elif args.cmd == "kb-cari":
-        for r in kb.search(conn, args.teks, args.n):
-            print(f"{r['tanggal']} [{r['kategori']}] {r['permasalahan']}  ->  {r['tindak_lanjut']}")
+        from . import embed
+        for r in kb.search(conn, args.teks, args.n, emb=embed.get(cfg.kb_embedding_dir)):
+            print(f"{r['tanggal']} cos={r['cos']:.2f} kata={r['cocok']}/{r['kata']} "
+                  f"[{r['kategori']}] {r['permasalahan']}  ->  {r['tindak_lanjut']}")
     elif args.cmd == "jawab":
         from . import autoreply
         print(autoreply.answer(cfg, conn, autoreply.question_of(cfg, args.teks)))

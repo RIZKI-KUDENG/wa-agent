@@ -43,6 +43,11 @@ CREATE VIRTUAL TABLE IF NOT EXISTS kb_piket_fts USING fts5(
     permasalahan, tindak_lanjut, kategori,
     tokenize = 'unicode61 remove_diacritics 2'
 );
+-- Vektor embedding permasalahan (float16, 256 dimensi), diisi saat dibutuhkan.
+CREATE TABLE IF NOT EXISTS kb_vec (
+    id  INTEGER PRIMARY KEY,
+    vec BLOB NOT NULL
+);
 CREATE TABLE IF NOT EXISTS kb_sources (
     sheet_id  TEXT PRIMARY KEY,
     rows      INTEGER NOT NULL,
@@ -309,6 +314,7 @@ def replace_sheet(conn: sqlite3.Connection, sid: str, recs: list[dict], now: dat
         old = [r[0] for r in conn.execute("SELECT id FROM kb_piket WHERE sheet_id = ?", (sid,))]
         if old:
             conn.executemany("DELETE FROM kb_piket_fts WHERE rowid = ?", [(i,) for i in old])
+            conn.executemany("DELETE FROM kb_vec WHERE id = ?", [(i,) for i in old])
             conn.execute("DELETE FROM kb_piket WHERE sheet_id = ?", (sid,))
         for rec in recs:
             vals = [rec.get(f) or None for f in fields]
@@ -363,6 +369,21 @@ def last_sync(conn: sqlite3.Connection) -> datetime | None:
     return datetime.strptime(row[0], TS_FMT) if row and row[0] else None
 
 
+# Padanan kata yang sering dipakai bergantian di catatan piket (ditambahkan ke
+# pertanyaan, bukan mengganti).
+SYNONYMS = {
+    "dobel": "double", "ganda": "double", "tagihan": "billing", "bill": "billing",
+    "bayar": "lunas", "transfer": "bayar", "masuk": "login", "sandi": "password",
+    "batal": "pembatalan", "batalkan": "pembatalan", "batalin": "pembatalan",
+}
+
+
+def expand(query: str) -> str:
+    words = re.findall(r"[^\W_]+", query.casefold())
+    extra = [SYNONYMS[w] for w in words if w in SYNONYMS and SYNONYMS[w] not in words]
+    return query + (" " + " ".join(extra) if extra else "")
+
+
 def terms(text: str) -> list[str]:
     t = unicodedata.normalize("NFKC", text).casefold()
     t = re.sub(r"@\S+", " ", t)  # mention bukan bagian pertanyaan
@@ -376,22 +397,94 @@ def terms(text: str) -> list[str]:
     return out[:20]
 
 
-def search(conn: sqlite3.Connection, query: str, limit: int = 12) -> list[dict]:
-    """Kasus paling mirip (BM25), kasus yang isinya sama digabung (kolom `jumlah`).
-    Permasalahan diberi bobot paling besar."""
-    words = terms(query)
-    if not words:
-        return []
-    match = " OR ".join(f"{w}*" for w in words)
+# Kemiripan makna minimal supaya kasus dianggap relevan (dikalibrasi pada data
+# piket: pertanyaan nyambung >= 0.55, obrolan biasa <= 0.45).
+MIN_COS = 0.55
+RRF_K = 60
+_matrix: dict[str, tuple] = {}
+
+
+def ensure_vectors(conn: sqlite3.Connection, emb) -> int:
+    """Hitung vektor untuk kasus yang belum punya. Kembalikan jumlah yang dihitung."""
     rows = conn.execute(
-        """SELECT k.*, bm25(kb_piket_fts, 3.0, 1.5, 0.5) AS skor
-           FROM kb_piket_fts JOIN kb_piket k ON k.id = kb_piket_fts.rowid
-           WHERE kb_piket_fts MATCH ?
-           ORDER BY skor, k.tanggal DESC LIMIT ?""",
-        (match, limit * 5),
-    ).fetchall()
+        "SELECT k.id, k.permasalahan FROM kb_piket k LEFT JOIN kb_vec v ON v.id = k.id "
+        "WHERE v.id IS NULL").fetchall()
+    if not rows:
+        return 0
+    with conn:
+        for i in range(0, len(rows), 512):
+            part = rows[i:i + 512]
+            vecs = emb.encode([r[1] for r in part]).astype("float16")
+            conn.executemany("INSERT OR REPLACE INTO kb_vec(id, vec) VALUES (?, ?)",
+                             [(r[0], v.tobytes()) for r, v in zip(part, vecs)])
+    return len(rows)
+
+
+def _vectors(conn: sqlite3.Connection, emb):
+    """Matriks semua vektor (di-cache per proses sampai isi kb_vec berubah)."""
+    np = emb.np
+    ensure_vectors(conn, emb)
+    key_db = conn.execute("PRAGMA database_list").fetchone()[2] or str(id(conn))
+    sig = conn.execute("SELECT COUNT(*), MAX(id), SUM(id) FROM kb_vec").fetchone()
+    hit = _matrix.get(key_db)
+    if hit and hit[0] == tuple(sig):
+        return hit[1], hit[2]
+    rows = conn.execute("SELECT id, vec FROM kb_vec ORDER BY id").fetchall()
+    ids = np.array([r[0] for r in rows], dtype=np.int64)
+    mat = (np.frombuffer(b"".join(r[1] for r in rows), dtype=np.float16)
+           .reshape(len(rows), -1).astype(np.float32)) if rows else np.zeros((0, 256), np.float32)
+    _matrix[key_db] = (tuple(sig), ids, mat)
+    return ids, mat
+
+
+def search(conn: sqlite3.Connection, query: str, limit: int = 12, emb=None) -> list[dict]:
+    """Kasus paling mirip, kasus yang isinya sama digabung (kolom `jumlah`).
+
+    BM25 (kata, permasalahan diberi bobot paling besar); kalau `emb` diberikan,
+    digabung dengan kemiripan makna (embedding) lewat reciprocal rank fusion.
+    Tiap hasil membawa `cocok` (jumlah kata pertanyaan yang muncul) dan `cos`.
+    """
+    query = expand(query)
+    words = terms(query)
+    pool = limit * 5
+    bm: list[int] = []
+    if words:
+        match = " OR ".join(f"{w}*" for w in words)
+        bm = [r[0] for r in conn.execute(
+            """SELECT rowid FROM kb_piket_fts WHERE kb_piket_fts MATCH ?
+               ORDER BY bm25(kb_piket_fts, 3.0, 1.5, 0.5) LIMIT ?""", (match, pool))]
+    cos: dict[int, float] = {}
+    dense: list[int] = []
+    if emb is not None and query.strip():
+        ids, mat = _vectors(conn, emb)
+        if len(ids):
+            q = emb.encode([re.sub(r"@\S+", " ", query)])[0]
+            sc = mat @ q
+            top = emb.np.argsort(-sc)[:pool]
+            dense = [int(ids[i]) for i in top]
+            cos = {int(ids[i]): float(sc[i]) for i in top}
+    if not bm and not dense:
+        return []
+    score: dict[int, float] = {}
+    for lst in (bm, dense):
+        for rank, i in enumerate(lst):
+            score[i] = score.get(i, 0.0) + 1.0 / (RRF_K + rank)
+    order = sorted(score, key=lambda i: -score[i])
+    marks = ",".join("?" * len(order))
+    byid = {r["id"]: r for r in conn.execute(f"SELECT * FROM kb_piket WHERE id IN ({marks})", order)}
+    if emb is not None and order:
+        # Skor makna juga untuk hasil BM25 yang tidak masuk daftar embedding.
+        missing = [i for i in order if i not in cos]
+        if missing:
+            q = emb.encode([re.sub(r"@\S+", " ", query)])[0]
+            vecs = emb.encode([byid[i]["permasalahan"] for i in missing if i in byid])
+            for i, v in zip([i for i in missing if i in byid], vecs):
+                cos[i] = float(v @ q)
     out: dict[tuple[str, str], dict] = {}
-    for r in rows:
+    for i in order:
+        r = byid.get(i)
+        if r is None:
+            continue
         key = (" ".join((r["permasalahan"] or "").casefold().split()),
                " ".join((r["tindak_lanjut"] or "").casefold().split()))
         if key in out:
@@ -402,7 +495,8 @@ def search(conn: sqlite3.Connection, query: str, limit: int = 12) -> list[dict]:
         toks = set(re.findall(r"[^\W_]+", " ".join(filter(None, [
             r["permasalahan"], r["tindak_lanjut"], r["kategori"], r["sub_kategori"]])).casefold()))
         cocok = sum(1 for w in words if any(t.startswith(w) for t in toks))
-        out[key] = dict(r) | {"jumlah": 1, "cocok": cocok, "kata": len(words)}
+        out[key] = dict(r) | {"jumlah": 1, "cocok": cocok, "kata": len(words),
+                              "cos": round(cos.get(i, 0.0), 3)}
     return list(out.values())
 
 

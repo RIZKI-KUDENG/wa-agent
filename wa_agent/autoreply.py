@@ -175,9 +175,13 @@ def ask_claude(cfg: Config, question: str, rows: list[dict]) -> str:
 def template_reply(rows: list[dict], n: int = 3) -> str:
     """Jawaban tanpa AI: kasus paling mirip apa adanya dari catatan piket.
     Kasus yang hanya cocok satu kata (dari pertanyaan yang lebih panjang) dibuang."""
-    rows = [r for r in rows if r.get("cocok", 1) >= min(2, r.get("kata", 1))]
-    # Paling banyak kata cocok dulu, lalu yang paling sering terjadi (urutan BM25 dipertahankan).
-    rows = sorted(rows, key=lambda r: (-r.get("cocok", 1), -r.get("jumlah", 1)))
+    def relevan(r):
+        return (r.get("cocok", 1) >= min(2, r.get("kata", 1)) and r.get("kata", 1) > 0) \
+            or r.get("cos", 0.0) >= kb.MIN_COS
+    rows = [r for r in rows if relevan(r)]
+    # Yang paling mirip dulu (makna kalau ada, lalu kata), lalu yang paling sering terjadi.
+    rows = sorted(rows, key=lambda r: (-round(r.get("cos", 0.0), 1), -r.get("cocok", 1),
+                                       -r.get("jumlah", 1)))
     if not rows:
         return "Belum ada kasus serupa di catatan piket. Perlu dicek manual."
     lines = ["Dari catatan piket, kasus serupa:"]
@@ -192,7 +196,8 @@ def template_reply(rows: list[dict], n: int = 3) -> str:
 
 
 def answer(cfg: Config, conn: sqlite3.Connection, question: str) -> str:
-    rows = kb.search(conn, question, cfg.autoreply_top_k)
+    from . import embed
+    rows = kb.search(conn, question, cfg.autoreply_top_k, emb=embed.get(cfg.kb_embedding_dir))
     if cfg.autoreply_mode == "claude":
         return ask_claude(cfg, question, rows)
     return template_reply(rows)

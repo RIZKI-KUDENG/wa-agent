@@ -126,7 +126,7 @@ class Collector:
         """Mulai jawaban untuk tag baru, dan sinkron KB kalau sudah waktunya."""
         while self.pending_auto:
             self._spawn(self._answer(self.pending_auto.pop(0)))
-        if self.cfg.kb_sheets and not self.kb_syncing:
+        if self.cfg.kb_sheets and self.cfg.kb_refresh_hours > 0 and not self.kb_syncing:
             last = kb.last_sync(self.conn)
             if last is None or self.now() - last >= timedelta(hours=self.cfg.kb_refresh_hours):
                 self.kb_syncing = True

@@ -11,6 +11,8 @@ dependencies = ["playwright>=1.49", "mcp>=2.3,<3", "anthropic>=2.20,<3", "pyjwt[
 
 [project.optional-dependencies]
 qr = ["qrcode>=7.4"]
+# pencarian berdasarkan makna (embedding statis)
+embed = ["numpy>=1.26", "tokenizers>=0.20"]
 
 [project.scripts]
 wa-agent = "wa_agent.__main__:main_exit"

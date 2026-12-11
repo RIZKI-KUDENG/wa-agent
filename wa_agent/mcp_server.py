@@ -150,9 +150,11 @@ class Tools:
             raise ValueError("kata pencarian kosong atau hanya kata umum")
         keep = ("tanggal", "kode_pelabuhan", "kategori", "sub_kategori", "prioritas",
                 "permasalahan", "tindak_lanjut", "hasil", "catatan", "petugas", "jumlah")
+        from . import embed
         with closing(self._conn()) as c:
             return [{k: r.get(k) for k in keep}
-                    for r in kb.search(c, kata, max(1, min(int(batas), 50)))]
+                    for r in kb.search(c, kata, max(1, min(int(batas), 50)),
+                                       emb=embed.get(self.cfg.kb_embedding_dir))]
 
     # --- tulis ke DB ------------------------------------------------------
     def tandai_diringkas(self, ids: list[int]) -> dict:

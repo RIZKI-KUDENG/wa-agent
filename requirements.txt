@@ -7,3 +7,6 @@ anthropic>=2.20,<3
 pyjwt[crypto]>=2.8
 # opsional: cetak QR login sebagai ASCII di terminal
 qrcode>=7.4
+# opsional: pencarian berdasarkan makna ([kb] embedding_dir)
+numpy>=1.26
+tokenizers>=0.20

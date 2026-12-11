@@ -149,3 +149,35 @@ class TestServiceAccount(unittest.TestCase):
                               fetch=kb.fetcher(path))
             self.assertEqual(list(res.values()), ["2 kasus"])
             self.assertEqual(sum(r.full_url.endswith("/token") for r in calls), 1)  # token di-cache
+
+
+class FakeEmb:
+    """Embedder palsu: 'ganda' dan 'double' dianggap sama maknanya."""
+    import numpy as np
+
+    def encode(self, texts):
+        np = self.np
+        out = np.zeros((len(texts), 4), dtype=np.float32)
+        for i, t in enumerate(texts):
+            t = t.casefold()
+            out[i] = [("double" in t or "ganda" in t), ("akun" in t or "reset" in t), 0.1, 0]
+            out[i] /= np.linalg.norm(out[i])
+        return out
+
+
+class TestHybrid(unittest.TestCase):
+    def test_makna_tanpa_kata_sama(self):
+        c = db.connect(":memory:")
+        kb.sync(c, ["1QsMBN1cp1VE5hVFp0qjLgDesZl6ciZnYSiJlHB0l7zM"], NOW, fetch=lambda s: XLSX)
+        self.assertEqual(kb.search(c, "pembayaran rangkap"), [])  # BM25 saja: tidak ketemu
+        hits = kb.search(c, "tolong reset akun saya", emb=FakeEmb())
+        self.assertEqual(hits[0]["permasalahan"], "reset akun petugas")
+        self.assertGreater(hits[0]["cos"], 0.9)
+        self.assertEqual(c.execute("SELECT COUNT(*) FROM kb_vec").fetchone()[0], 2)
+        # sinkron ulang membuang vektor lama
+        kb.sync(c, ["1QsMBN1cp1VE5hVFp0qjLgDesZl6ciZnYSiJlHB0l7zM"], NOW, fetch=lambda s: XLSX)
+        kb.search(c, "billing ganda", emb=FakeEmb())
+        self.assertEqual(c.execute("SELECT COUNT(*) FROM kb_vec").fetchone()[0], 2)
+
+    def test_sinonim(self):
+        self.assertIn("double", kb.expand("tagihan dobel"))

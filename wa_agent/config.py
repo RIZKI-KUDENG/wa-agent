@@ -46,6 +46,7 @@ class Config:
     kb_sheets: list[str] = field(default_factory=list)
     kb_refresh_hours: float = 6
     kb_service_account_file: str = ""
+    kb_embedding_dir: str = ""
     # [autoreply]
     autoreply_enabled: bool = False
     autoreply_senders: list[str] = field(default_factory=list)
@@ -118,6 +119,7 @@ def load(path: str) -> Config:
         mcp_allowed_hosts=list(m.get("allowed_hosts", [])),
         kb_sheets=[x.strip() for x in k.get("sheets", []) if x.strip()],
         kb_refresh_hours=float(k.get("refresh_hours", 6)),
+        kb_embedding_dir=loc(k["embedding_dir"]) if k.get("embedding_dir") else "",
         kb_service_account_file=loc(k["service_account_file"]) if k.get("service_account_file") else "",
         autoreply_enabled=bool(ar.get("enabled", False)),
         autoreply_senders=[x for x in ar.get("senders", []) if x.strip()],
