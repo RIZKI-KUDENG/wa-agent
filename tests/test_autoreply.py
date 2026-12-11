@@ -99,16 +99,29 @@ if __name__ == "__main__":
 
 
 class TestTemplate(unittest.TestCase):
-    def test_template(self):
+    def test_narasi(self):
         rows = [
-            {"tanggal": "2026-06-06", "permasalahan": "endorse PMKU error", "tindak_lanjut": "cek",
-             "jumlah": 1, "cocok": 2, "kata": 2},
+            {"tanggal": "2026-06-06", "permasalahan": "Endorsment PMKU Error", "tindak_lanjut": "diarahkan",
+             "jumlah": 1, "cocok": 2, "kata": 2, "cos": 0.8},
             {"tanggal": "2026-06-30", "permasalahan": "error endorse pmku", "tindak_lanjut": "NIB disesuaikan",
-             "jumlah": 56, "cocok": 2, "kata": 2},
+             "jumlah": 56, "cocok": 2, "kata": 2, "cos": 0.8},
+            {"tanggal": "2026-01-05", "permasalahan": "error endorse pmku", "tindak_lanjut": "NIB disesuaikakn",
+             "jumlah": 8, "cocok": 2, "kata": 2, "cos": 0.8},
+            {"tanggal": "2026-05-02", "permasalahan": "PMKU error saat daftar", "tindak_lanjut": "Refresh NIB di OSS.",
+             "jumlah": 1, "cocok": 2, "kata": 2, "cos": 0.7},
             {"tanggal": "2026-03-01", "permasalahan": "cuaca buruk", "tindak_lanjut": "x",
-             "jumlah": 1, "cocok": 1, "kata": 2},
+             "jumlah": 1, "cocok": 1, "kata": 2, "cos": 0.2},
         ]
         txt = autoreply.template_reply(rows)
-        self.assertTrue(txt.splitlines()[1].startswith("1) (30/06) error endorse pmku (56x)"))
-        self.assertNotIn("cuaca", txt)
-        self.assertIn("Belum ada kasus serupa", autoreply.template_reply(rows[2:]))
+        self.assertEqual(txt, (
+            "Kasus seperti ini sudah beberapa kali masuk di catatan piket. "
+            "Tanggal 30/06 ada error endorse pmku (tercatat 56 kali), dan solusinya NIB disesuaikan. "
+            "Tanggal 02/05 juga ada kasus PMKU error saat daftar, tindak lanjutnya refresh NIB di OSS."))
+        self.assertNotIn("→", txt)
+        self.assertNotIn("\n", txt)
+
+    def test_tidak_ada_atau_umum(self):
+        self.assertIn("belum menemukan kasus serupa", autoreply.template_reply([]))
+        generik = [{"tanggal": "2026-03-01", "permasalahan": "Reset akun", "tindak_lanjut": "dikonfirmasi kembali",
+                    "jumlah": 1, "cocok": 2, "kata": 2}]
+        self.assertIn("tidak dicatat rinci", autoreply.template_reply(generik))

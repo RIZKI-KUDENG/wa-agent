@@ -172,9 +172,45 @@ def ask_claude(cfg: Config, question: str, rows: list[dict]) -> str:
     return text
 
 
-def template_reply(rows: list[dict], n: int = 3) -> str:
-    """Jawaban tanpa AI: kasus paling mirip apa adanya dari catatan piket.
-    Kasus yang hanya cocok satu kata (dari pertanyaan yang lebih panjang) dibuang."""
+# Tindak lanjut yang terlalu umum untuk dijadikan solusi dalam kalimat.
+GENERIC = {
+    "dikonfirmasi", "di konfirmasi", "dikonfirmasikan", "di konfirmasikan", "konfirmasi",
+    "diinfokan", "di infokan", "diinformasikan", "di informasikan", "info", "diarahkan",
+    "di arahkan", "diarahka", "dicek", "di cek", "cek", "dilakukan pengecekan", "pengecekan",
+    "sudah", "done", "selesai", "ok", "oke", "-", "disesuaikan", "di sesuaikan", "sesuai",
+    "sudah dikonfirmasi", "sudah diarahkan", "sudah di arahkan", "sudah diinfokan",
+    "mengkonfirmasi", "mengarahkan", "menginformasikan", "dijelaskan", "di jelaskan",
+}
+
+
+def _clean(t: str | None) -> str:
+    t = " ".join((t or "").split()).strip(" .,;:-")
+    # Huruf pertama kecil supaya enak di tengah kalimat, kecuali singkatan (PMKU, SPB).
+    if t and not (len(t) > 1 and t[:2].isupper()):
+        t = t[0].lower() + t[1:]
+    return t
+
+
+def _generic(t: str | None) -> bool:
+    k = " ".join((t or "").casefold().split()).strip(" .,;:-")
+    if k in GENERIC or len(k) < 6:
+        return True
+    # "dikonfirmasikan kembali", "diarahkan ya": kata umum + 1 kata tambahan.
+    w = k.split()
+    return len(w) <= 2 and w[0] in GENERIC
+
+
+def _tgl(r: dict) -> str:
+    if not r.get("tanggal"):
+        return ""
+    y, m, d = r["tanggal"].split("-")
+    return f"{d}/{m}"
+
+
+def template_reply(rows: list[dict], n: int = 2) -> str:
+    """Jawaban tanpa AI, berbentuk narasi dari kasus paling mirip di catatan piket.
+    Kasus yang hanya cocok satu kata dibuang; tindak lanjut yang terlalu umum
+    ("dikonfirmasi", "diarahkan") tidak dijadikan solusi."""
     def relevan(r):
         return (r.get("cocok", 1) >= min(2, r.get("kata", 1)) and r.get("kata", 1) > 0) \
             or r.get("cos", 0.0) >= kb.MIN_COS
@@ -183,17 +219,35 @@ def template_reply(rows: list[dict], n: int = 3) -> str:
     rows = sorted(rows, key=lambda r: (-round(r.get("cos", 0.0), 1), -r.get("cocok", 1),
                                        -r.get("jumlah", 1)))
     if not rows:
-        return "Belum ada kasus serupa di catatan piket. Perlu dicek manual."
-    lines = ["Dari catatan piket, kasus serupa:"]
-    for i, r in enumerate(rows[:n], 1):
-        tgl = ""
-        if r.get("tanggal"):
-            y, m, d = r["tanggal"].split("-")
-            tgl = f"({d}/{m}) "
-        extra = f" ({r['jumlah']}x)" if r.get("jumlah", 1) > 1 else ""
-        # "1. " di awal baris diubah WA jadi daftar bernomor (angkanya hilang dari teks), pakai "1)".
-        lines.append(f"{i}) {tgl}{r['permasalahan']}{extra}\n   → {r['tindak_lanjut'] or '-'}")
-    return "\n".join(lines)
+        return "Saya belum menemukan kasus serupa di catatan piket, jadi perlu dicek manual dulu ya."
+    useful = [r for r in rows if not _generic(r.get("tindak_lanjut"))]
+    # Di antara yang sama miripnya, dahulukan kasus yang paling sering terjadi.
+    useful = sorted(useful, key=lambda r: (-round(r.get("cos", 0.0), 1), -r.get("jumlah", 1)))
+    # Satu kalimat per permasalahan: varian dengan isi sama (beda salah ketik) dilewati.
+    seen, pick = set(), []
+    for r in useful:
+        k = " ".join((r["permasalahan"] or "").casefold().split())
+        if k not in seen:
+            seen.add(k)
+            pick.append(r)
+    useful = pick[:n]
+    if not useful:
+        r = rows[0]
+        when = f" tanggal {_tgl(r)}" if _tgl(r) else ""
+        return (f"Kasus serupa pernah masuk di catatan piket{when}, yaitu {_clean(r['permasalahan'])}, "
+                "tapi tindak lanjutnya tidak dicatat rinci. Jadi perlu dicek manual dulu ya.")
+    total = sum(r.get("jumlah", 1) for r in rows)
+    parts = ["Kasus seperti ini sudah beberapa kali masuk di catatan piket." if total > 1
+             else "Kasus seperti ini pernah masuk di catatan piket."]
+    for i, r in enumerate(useful):
+        when = f"Tanggal {_tgl(r)}" if _tgl(r) else "Pernah"
+        kali = f" (tercatat {r['jumlah']} kali)" if r.get("jumlah", 1) > 1 else ""
+        p, t = _clean(r["permasalahan"]), _clean(r["tindak_lanjut"])
+        if i == 0:
+            parts.append(f"{when} ada {p}{kali}, dan solusinya {t}.")
+        else:
+            parts.append(f"{when} juga ada kasus {p}{kali}, tindak lanjutnya {t}.")
+    return " ".join(parts)
 
 
 def answer(cfg: Config, conn: sqlite3.Connection, question: str) -> str:
