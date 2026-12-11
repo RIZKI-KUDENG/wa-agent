@@ -74,12 +74,21 @@ allowed_hosts = []
 
 [kb]
 # Basis pengetahuan: Google Sheets "FORM PIKET" (link atau ID, satu per bulan).
-# Share tiap sheet "Siapa saja yang punya link: Viewer" supaya bisa diunduh.
+# Akses: isi service_account_file dan share tiap sheet ke email service account
+# sebagai Viewer (data tetap privat). Tanpa service account, sheet harus dishare
+# "Siapa saja yang punya link: Viewer".
 # Tab harian (nama tab = tanggal, mis. "05.01.2026") diindeks; nama/nomor
 # pelapor tidak disimpan. Uji: wa-agent kb-sync, wa-agent kb-cari "double billing".
 sheets = []
-# Unduh ulang tiap N jam (dikerjakan collector di latar).
+# Unduh ulang tiap N jam (dikerjakan collector di latar). 0 = mati: data hanya
+# berubah lewat `wa-agent kb-sync` atau `wa-agent kb-impor`.
 refresh_hours = 6
+# Folder model embedding statis (tokenizer.json, emb_int8.npy, emb_scale.npy)
+# untuk pencarian berdasarkan makna, digabung dengan BM25. Kosong = BM25 saja.
+# Butuh: pip install "wa-agent[embed]". Cara membuat folder ini: lihat README.
+embedding_dir = ""
+# Kunci JSON service account Google (chmod 600, milik waagent). Kosong = link publik.
+service_account_file = ""
 
 [autoreply]
 # Jawab otomatis TANPA persetujuan, hanya kalau pengirim di `senders` men-tag

@@ -266,13 +266,41 @@ lewat MCP tetap dua langkah.
 - Indeks: SQLite FTS5 (BM25) di `wa.db`, tanpa model lokal. Hanya tab harian
   (nama tab = tanggal) yang diambil; nama dan nomor pelapor tidak disimpan.
   Sheet diunduh ulang tiap `refresh_hours` oleh collector.
-- Sheet harus dishare "Siapa saja yang punya link: Viewer".
+- Akses sheet tanpa membuat publik: buat service account di Google Cloud
+  (aktifkan Google Drive API), share tiap sheet ke email service account
+  sebagai Viewer, simpan kunci JSON-nya di server, lalu isi
+  `[kb] service_account_file`. Tanpa itu sheet harus dishare lewat link.
+- `wa-agent kb-impor <link/ID> file.xlsx` mengimpor file unduhan manual.
 - Butuh `[send] enabled = true`. Mode `claude` juga butuh `ANTHROPIC_API_KEY`:
 
 ```bash
 echo 'ANTHROPIC_API_KEY=sk-ant-...' | sudo tee /etc/wa-agent/secrets.env >/dev/null
 sudo chmod 600 /etc/wa-agent/secrets.env
 ```
+
+Pencarian berdasarkan makna (opsional): isi `[kb] embedding_dir` dengan folder
+model embedding statis `hotchpotch/bekko-static-embedding-v1` (INT8, 256
+dimensi, sekitar 55 MB). Tabel embedding-nya diekspor sekali dari ONNX supaya
+server hanya butuh numpy + tokenizers (tanpa onnxruntime), dan dibuka dengan
+mmap (tambahan RAM sekitar 65 MB):
+
+```bash
+pip install onnx huggingface_hub   # di laptop, bukan di server
+python - <<'PY'
+import numpy as np, onnx
+from onnx import numpy_helper
+from huggingface_hub import hf_hub_download
+repo = "hotchpotch/bekko-static-embedding-v1"
+m = onnx.load(hf_hub_download(repo, "onnx/model_int8_dim256.onnx"))
+d = {i.name: numpy_helper.to_array(i) for i in m.graph.initializer}
+np.save("emb_int8.npy", d["embedding_int8"])
+np.save("emb_scale.npy", d["row_scales"].astype(np.float32).ravel())
+import shutil; shutil.copy(hf_hub_download(repo, "tokenizer.json"), "tokenizer.json")
+PY
+```
+
+Hasil pencarian digabung dengan reciprocal rank fusion; balasan template hanya
+memakai kasus yang cocok minimal 2 kata atau kemiripan makna >= 0.55.
 
 Uji tanpa mengirim apa pun:
 
