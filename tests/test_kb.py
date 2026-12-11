@@ -91,3 +91,11 @@ class TestKB(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class TestTabDate(unittest.TestCase):
+    def test_format(self):
+        for name, want in [("05.01.2026", "2026-01-05"), ("05012026", "2026-01-05"),
+                           ("110826", "2026-08-11"), ("5-1-26", "2026-01-05"),
+                           ("ALL DATA JUNI", None), ("31.02.2026", None)]:
+            self.assertEqual(kb.tab_date(name), want, name)

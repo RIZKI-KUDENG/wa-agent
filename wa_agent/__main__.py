@@ -27,6 +27,9 @@ def main() -> int:
     sub.add_parser("purge", help="hapus pesan lebih tua dari retention_days")
     sub.add_parser("stats", help="jumlah pesan per grup dan yang dibuang")
     sub.add_parser("kb-sync", help="unduh dan indeks ulang sheet [kb] sekarang")
+    ki = sub.add_parser("kb-impor", help="impor file .xlsx (unduhan manual) untuk satu sheet")
+    ki.add_argument("sheet", help="link atau ID Google Sheets asal file")
+    ki.add_argument("file")
     kc = sub.add_parser("kb-cari", help="uji pencarian basis pengetahuan")
     kc.add_argument("teks")
     kc.add_argument("-n", type=int, default=8)
@@ -69,6 +72,11 @@ def main() -> int:
         res = kb.sync(conn, cfg.kb_sheets, now)
         print(json.dumps(res, indent=2, ensure_ascii=False))
         return 1 if any(v.startswith("gagal") for v in res.values()) else 0
+    elif args.cmd == "kb-impor":
+        with open(args.file, "rb") as f:
+            data = f.read()
+        res = kb.sync(conn, [args.sheet], now, fetch=lambda sid: data)
+        print(json.dumps(res, indent=2, ensure_ascii=False))
     elif args.cmd == "kb-cari":
         for r in kb.search(conn, args.teks, args.n):
             print(f"{r['tanggal']} [{r['kategori']}] {r['permasalahan']}  ->  {r['tindak_lanjut']}")

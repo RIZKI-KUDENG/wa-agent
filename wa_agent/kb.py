@@ -55,8 +55,8 @@ TS_FMT = "%Y-%m-%dT%H:%M:%S"
 NS = {"m": "http://schemas.openxmlformats.org/spreadsheetml/2006/main"}
 REL_NS = "{http://schemas.openxmlformats.org/officeDocument/2006/relationships}id"
 _ID_RE = re.compile(r"/spreadsheets/(?:u/\d+/)?d/([A-Za-z0-9_-]{20,})")
-# "05.01.2026", "5-1-2026", atau "05012026"
-_TAB_DATE_RE = re.compile(r"^\s*(\d{1,2})[.\-/ ]?(\d{1,2})[.\-/ ]?(\d{4})\s*$")
+# "05.01.2026", "5-1-26", "05012026" (ddmmyyyy), atau "050126" (ddmmyy)
+_TAB_DATE_RE = re.compile(r"^(\d{1,2})[.\-/ ](\d{1,2})[.\-/ ](\d{2}|\d{4})$")
 _CELL_RE = re.compile(r"^([A-Z]+)(\d+)$")
 
 # Kolom sheet -> kolom DB. Kolom lain (NAMA PELAPOR, WAKTU, SHIFT, ...) diabaikan.
@@ -180,10 +180,19 @@ def parse_xlsx(data: bytes) -> list[tuple[str, list[list[str]]]]:
 
 
 def tab_date(name: str) -> str | None:
-    m = _TAB_DATE_RE.match(name)
-    if not m:
-        return None
-    d, mo, y = (int(x) for x in m.groups())
+    name = name.strip()
+    if re.fullmatch(r"\d{8}", name):
+        parts = (name[:2], name[2:4], name[4:])
+    elif re.fullmatch(r"\d{6}", name):
+        parts = (name[:2], name[2:4], name[4:])
+    else:
+        m = _TAB_DATE_RE.match(name)
+        if not m:
+            return None
+        parts = m.groups()
+    d, mo, y = (int(x) for x in parts)
+    if y < 100:
+        y += 2000
     try:
         return datetime(y, mo, d).strftime("%Y-%m-%d")
     except ValueError:
