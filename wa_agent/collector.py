@@ -374,14 +374,34 @@ async def doctor(cfg: Config, buka: str | None = None) -> int:
                          {"main", "main_title", "group_header", "message", "copyable", "text",
                           "media", "composer"})
             print("chat grup terdeteksi:", await page.evaluate("window.__waAgent.isGroupChat()"))
+            # Chat bisa terbuka di posisi lama: turun ke pesan paling baru dulu.
+            for _ in range(15):
+                if await page.evaluate("window.__waAgent.scroll(1)"):
+                    break
+                await asyncio.sleep(1)
+            await asyncio.sleep(2)
+            print("\ndata-testid di dalam pesan (jumlah):")
+            print("  ", json.dumps(await page.evaluate("window.__waAgent.testidSummary()"),
+                                   ensure_ascii=False))
+            sample = await page.evaluate("window.__waAgent.messageSample(30)")
             print("\ncontoh 5 pesan terakhir (isi tidak dicetak):")
-            for m in await page.evaluate("window.__waAgent.messageSample(5)"):
+            for m in [dict(x) for x in sample[-5:]]:
+                m.pop("data_id", None)
                 sent, sender = parse_pre_text(m.get("pre_text"), cfg.date_order)
                 m["terbaca_sent_at"], m["terbaca_pengirim"] = sent, sender
                 print("  ", json.dumps(m, ensure_ascii=False))
-            print("\nkerangka HTML pesan terakhir (teks diganti panjangnya):")
-            for line in await page.evaluate("window.__waAgent.messageSkeleton(-1)"):
-                print("  ", line)
+            # Kerangka pesan yang paling berguna: pesan terbaru dari saya, dan
+            # pesan terbaru tanpa pembungkus teks lama dan tanpa media.
+            picks = {}
+            for m in reversed(sample):
+                if "saya" not in picks and m.get("dari_saya"):
+                    picks["saya"] = m["data_id"]
+                if "teks_baru" not in picks and not m["ada_copyable"] and not m["ada_media"]:
+                    picks["teks_baru"] = m["data_id"]
+            for label, mid in picks.items():
+                print(f"\nkerangka HTML pesan terbaru ({label}), teks diganti panjangnya:")
+                for line in (await page.evaluate("id => window.__waAgent.messageSkeleton(id)", mid))[:70]:
+                    print("  ", line)
             print("\nstruktur DOM (untuk mencari id grup dan penanda pesan saya):")
             print(json.dumps(await page.evaluate("window.__waAgent.domProbe()"),
                              ensure_ascii=False, indent=1))

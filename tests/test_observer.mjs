@@ -162,6 +162,10 @@ assert.ok(sk.includes("data-icon=tail-out"));
 assert.ok(sk.includes("#teks(9)"));
 assert.ok(!sk.includes("Dari saya"));
 
+// skeleton per data-id dan ringkasan data-testid
+assert.ok(w.__waAgent.messageSkeleton("AC00000000000003").join("\n").includes("data-icon=tail-out"));
+assert.equal(typeof w.__waAgent.testidSummary(), "object");
+
 // pindah grup: id pesan yang sama di grup lain tetap direkam sekali di sana
 w.__waAgent.setChat(null);
 list.insertAdjacentHTML("beforeend", bubble("AC00000000000009", "Saat pindah chat", "tail-in"));

@@ -313,11 +313,12 @@
     },
     // Untuk `doctor --buka`: kerangka HTML satu pesan. Teks diganti panjangnya,
     // nilai atribut tidak dicetak kecuali yang aman (data-icon, role, dir).
-    messageSkeleton(index) {
+    messageSkeleton(which) {
       const main = q(document, "main");
       if (!main) return [];
       const all = qa(main, "message");
-      const node = all.at(index);
+      const node = typeof which === "number" ? all.at(which)
+        : all.find((n) => n.getAttribute("data-id") === which);
       if (!node) return [];
       const lines = [];
       const keep = new Set(["data-icon", "role", "dir", "data-testid"]);
@@ -341,6 +342,19 @@
       walk(node, 0);
       return lines;
     },
+    // Untuk `doctor --buka`: semua nilai data-testid di dalam pesan + jumlahnya.
+    testidSummary() {
+      const main = q(document, "main");
+      const out = {};
+      if (!main) return out;
+      for (const node of qa(main, "message")) {
+        for (const el of node.querySelectorAll("[data-testid]")) {
+          const v = el.getAttribute("data-testid").replace(/[0-9A-F]{12,}/g, "…");
+          out[v] = (out[v] || 0) + 1;
+        }
+      }
+      return out;
+    },
     // Untuk `doctor --buka`: bentuk pesan terakhir tanpa isi teksnya.
     messageSample(n) {
       const main = q(document, "main");
@@ -351,6 +365,7 @@
         const tEl = copy ? q(copy, "text") : null;
         const parts = id.split("_");
         return {
+          data_id: id,
           data_id_bentuk: parts.map((p, i) => (i === 0 ? p : p.replace(/^[^@]*/, "…"))).join("_"),
           ada_copyable: !!copy,
           pre_text: copy ? copy.getAttribute("data-pre-plain-text") : null,
