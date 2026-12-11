@@ -26,6 +26,9 @@ class Config:
     dup_window_hours: int
     date_order: str
     extra_noise_words: set[str] = field(default_factory=set)
+    # Mode hampir realtime: cek badge di daftar chat tiap N detik (0 = mati).
+    watch_seconds: float = 10
+    min_visit_gap_seconds: float = 60
     # [send]
     send_enabled: bool = False
     send_max_per_day: int = 10
@@ -70,6 +73,8 @@ def load(path: str) -> Config:
         jitter_minutes=float(c.get("jitter_minutes", 6)),
         full_visit_hours=float(c.get("full_visit_hours", 6)),
         max_scroll_up=int(c.get("max_scroll_up", 15)),
+        watch_seconds=float(c.get("watch_seconds", 10)),
+        min_visit_gap_seconds=float(c.get("min_visit_gap_seconds", 60)),
         active_start=start,
         active_end=end,
         timezone=c.get("timezone", "Asia/Jakarta"),

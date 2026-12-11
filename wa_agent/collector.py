@@ -10,6 +10,7 @@ import json
 import logging
 import random
 import signal
+import time
 from datetime import datetime, timedelta
 from zoneinfo import ZoneInfo
 
@@ -46,6 +47,8 @@ class Collector:
         # Nama grup persis seperti di config, dicari lewat casefold.
         self.by_key = {g.casefold(): g for g in cfg.groups}
         self.used_search = False
+        self.last_attempt: dict[str, float] = {}  # grup -> waktu monotonic kunjungan terakhir
+        self.clock = time.monotonic
 
     def now(self) -> datetime:
         return datetime.now(self.tz).replace(tzinfo=None, microsecond=0)
@@ -187,6 +190,8 @@ class Collector:
         if not self.used_search:
             return
         self.used_search = False
+        self.last_attempt: dict[str, float] = {}  # grup -> waktu monotonic kunjungan terakhir
+        self.clock = time.monotonic
         if await self.focus_search(page):
             await page.keyboard.press("ControlOrMeta+A")
             await page.keyboard.press("Backspace")
@@ -251,6 +256,7 @@ class Collector:
                 break
 
     async def visit(self, page: Page, group: str) -> None:
+        self.last_attempt[group] = self.clock()
         self.visit_new = set()
         try:
             if not await self.open_chat(page, group):
@@ -262,6 +268,20 @@ class Collector:
             await page.evaluate("window.__waAgent.setChat(null)")
             await self.clear_search(page)
         log.info("grup dikunjungi: %s, pesan baru tersimpan: %d", group, len(self.visit_new))
+
+    async def watch_badges(self, page: Page) -> None:
+        """Mode hampir realtime: buka grup allowlist yang baru punya badge belum dibaca."""
+        unread = {t.casefold() for t in await page.evaluate("window.__waAgent.unreadChats()")}
+        for g in self.cfg.groups:
+            if self.stop.is_set():
+                return
+            if g.casefold() not in unread:
+                continue
+            if self.clock() - self.last_attempt.get(g, float("-inf")) < self.cfg.min_visit_gap_seconds:
+                continue
+            log.info("badge baru di %s", g)
+            await self.pause(2, 8)  # jangan langsung, biar tidak terlalu mekanis
+            await self.visit(page, g)
 
     async def cycle(self, page: Page, force: bool = False) -> None:
         unread = {t.casefold() for t in await page.evaluate("window.__waAgent.unreadChats()")}
@@ -321,15 +341,23 @@ class Collector:
                     log.info("di luar jam aktif; menunggu")
                 wait = (self.cfg.poll_minutes + random.uniform(0, self.cfg.jitter_minutes)) * 60
                 until = loop.time() + wait
-                # Sambil menunggu putaran berikutnya, cek outbox tiap ~20 detik.
+                # Sambil menunggu putaran berikutnya: kirim outbox, dan kalau mode
+                # hampir realtime aktif, cek badge tiap watch_seconds.
+                watch = self.cfg.watch_seconds
+                tick = min(20.0, watch) if watch > 0 else 20.0
                 while not self.stop.is_set() and loop.time() < until:
                     try:
                         await self.process_outbox(page)
                     except Exception:
                         log.exception("outbox gagal diproses")
+                    if watch > 0 and self.in_active_hours():
+                        try:
+                            await self.watch_badges(page)
+                        except Exception:
+                            log.exception("cek badge gagal")
                     try:
                         await asyncio.wait_for(self.stop.wait(),
-                                               timeout=max(0.1, min(20, until - loop.time())))
+                                               timeout=max(0.1, min(tick, until - loop.time())))
                     except asyncio.TimeoutError:
                         pass
             await ctx.close()

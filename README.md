@@ -81,6 +81,9 @@ Setelah berhasil, PNG QR dihapus otomatis. Sesi tersimpan di
 cd /opt/wa-agent && wa doctor
 ```
 
+Untuk uji, `wa collect --sekali` mengunjungi semua grup allowlist satu kali
+lalu keluar.
+
 `doctor` tidak membuka chat apa pun, kecuali dengan `--buka "Nama Grup"`
 (hanya grup allowlist) untuk mengecek selector pesan dan kolom tulis. Isi
 pesan tidak dicetak, hanya bentuk `data-id`, format waktu, dan panjang teks. Ia mencetak berapa elemen yang cocok per
@@ -115,10 +118,18 @@ restart).
 
 ## Cara kerja dan batasannya
 
-- WA Web hanya merender pesan dari chat yang sedang dibuka. Karena itu tiap
-  15 menit (plus acak) collector membuka grup allowlist yang punya badge
-  belum dibaca, scroll turun, lalu scroll naik sampai bertemu pesan yang sudah
-  tersimpan. Tiap grup juga dikunjungi minimal tiap 6 jam walau tanpa badge.
+- WA Web hanya merender pesan dari chat yang sedang dibuka, jadi grup harus
+  dibuka untuk dibaca. Ada dua jalur:
+  - **Hampir realtime** (`watch_seconds = 10`): tiap ~10 detik collector
+    melihat daftar chat (tanpa membuka apa pun). Begitu grup allowlist punya
+    badge belum dibaca, grup itu dibuka setelah jeda acak 2-8 detik. Jeda
+    minimal antar kunjungan ke grup yang sama 60 detik
+    (`min_visit_gap_seconds`). Pesan biasanya masuk DB dalam 10-60 detik.
+  - **Putaran berkala** (`poll_minutes`): tiap 15 menit (plus acak), dan tiap
+    grup dikunjungi minimal tiap 6 jam walau tanpa badge, untuk menangkap
+    pesan yang sudah kamu baca duluan di HP.
+  Saat grup dibuka, collector scroll turun lalu naik sampai bertemu pesan
+  yang sudah tersimpan.
 - **Membuka grup = menandai dibaca.** Centang biru di grup tetap terkirim
   walau laporan dibaca dimatikan. Kalau yang ditautkan WA kerjamu sendiri,
   badge belum dibaca di HP ikut hilang.

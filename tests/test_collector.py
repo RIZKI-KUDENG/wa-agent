@@ -178,3 +178,42 @@ class TestCycle(Base):
         visited, logs = self.run_cycle([], force=True)
         self.assertEqual(visited, ["Grup A", "Grup B"])
         self.assertIn("(paksa)", logs)
+
+
+class TestWatch(Base):
+    def setUp(self):
+        super().setUp()
+        self.t = 1000.0
+        self.c.clock = lambda: self.t
+        self.visited = []
+
+        async def visit(page, g):
+            self.c.last_attempt[g] = self.c.clock()
+            self.visited.append(g)
+
+        async def nopause(lo, hi):
+            pass
+
+        self.c.visit, self.c.pause = visit, nopause
+        self.c.cfg.min_visit_gap_seconds = 60
+
+    def watch(self, unread):
+        class Page:
+            async def evaluate(self, js):
+                return unread
+
+        asyncio.run(self.c.watch_badges(Page()))
+
+    def test_badge_langsung_dikunjungi_dengan_jeda(self):
+        self.watch(["Grup A"])
+        self.assertEqual(self.visited, ["Grup A"])
+        self.t += 30  # badge masih ada (misal gagal buka): jangan dibuka lagi dulu
+        self.watch(["Grup A"])
+        self.assertEqual(self.visited, ["Grup A"])
+        self.t += 31
+        self.watch(["Grup A", "Grup Lain"])
+        self.assertEqual(self.visited, ["Grup A", "Grup A"])
+
+    def test_tanpa_badge_tidak_dibuka(self):
+        self.watch(["Keluarga", "Teman"])
+        self.assertEqual(self.visited, [])
