@@ -61,14 +61,16 @@ SELECTORS: dict[str, list[str]] = {
     "text": ["span.selectable-text", "span[dir='ltr']", "span[dir='auto']"],
     # Blok kutipan di dalam gelembung yang membalas pesan lain (fitur Balas).
     "quoted": [
+        # Terverifikasi WA Web Des 2026: div[data-testid=quoted-message] berisi
+        # penulis (span[data-testid=author]) dan teks (span.quoted-mention).
+        "[data-testid='quoted-message']",
         "[aria-label='Quoted message' i]",
         "[aria-label*='pesan yang dikutip' i]",
         "[aria-label*='kutipan' i]",
-        "[data-testid='quoted-message']",
         "div:has(> span.quoted-mention)",
     ],
     # Teks pesan yang dikutip, di dalam blok kutipan.
-    "quoted_text": ["span.quoted-mention", "[data-testid='quoted-message-text']",
+    "quoted_text": ["span.quoted-mention", "span[data-testid='selectable-text']", "[data-testid='quoted-message-text']",
                     "span.selectable-text", "span[dir='auto']"],
     # Penanda media (gambar, video, voice note, dokumen, stiker).
     # Urutan tidak penting: dipakai untuk "ada atau tidak".

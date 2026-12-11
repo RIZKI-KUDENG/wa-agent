@@ -103,8 +103,9 @@
     const tEl = q(el, "quoted_text");
     const text = tEl ? textOf(tEl).trim() : "";
     // Nama pengirim pesan yang dikutip: teks pendek pertama yang bukan isi kutipan.
-    let author = null;
-    for (const a of el.querySelectorAll("span[dir='auto'], span[dir='ltr']")) {
+    const au = el.querySelector("[data-testid='author']");
+    let author = au ? textOf(au).trim() || null : null;
+    for (const a of author ? [] : el.querySelectorAll("span[dir='auto'], span[dir='ltr']")) {
       if (tEl && (a === tEl || a.contains(tEl) || tEl.contains(a))) continue;
       const t = textOf(a).trim();
       if (t && t.length <= 60) { author = t; break; }
