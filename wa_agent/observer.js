@@ -60,9 +60,10 @@
       pre = copy.getAttribute("data-pre-plain-text");
       const tEl = q(copy, "text");
       text = tEl ? textOf(tEl).trim() : "";
-      // Teks belum dirender: jangan tandai "seen", biar ditangkap scan berikutnya.
-      if (!text && !hasMedia) return null;
     }
+    // Isi belum dirender (atau pesan sistem): jangan tandai "seen", biar
+    // ditangkap lagi saat isinya muncul atau di scan berikutnya.
+    if (!text && !hasMedia) return null;
     seen.add(id);
     return { data_id: id, pre_text: pre, text, has_media: hasMedia, chat_name: chatName() };
   }
@@ -70,8 +71,15 @@
   function collect(root) {
     const out = [];
     const sels = S().message || [];
-    if (root.matches && sels.some((s) => root.matches(s))) {
-      const m = extract(root);
+    // Node yang ditambahkan bisa berupa isi gelembung yang dirender belakangan:
+    // naik ke gelembung pesannya.
+    let bubble = null;
+    for (const s of sels) {
+      bubble = root.closest ? root.closest(s) : null;
+      if (bubble) break;
+    }
+    if (bubble) {
+      const m = extract(bubble);
       if (m) out.push(m);
     }
     for (const n of qa(root, "message")) {
@@ -81,10 +89,21 @@
     return out;
   }
 
+  // Mengembalikan promise dari Python, supaya scanVisible bisa menunggu
+  // sampai batch benar-benar tersimpan.
   function push(batch) {
     if (batch.length && typeof window.__waAgentPush === "function") {
-      window.__waAgentPush(batch);
+      return window.__waAgentPush(batch);
     }
+    return undefined;
+  }
+
+  // True kalau elemen TIDAK berada di panel percakapan / kolom tulis pesan.
+  function outsideChat(el) {
+    if (!el) return false;
+    const main = q(document, "main");
+    if (main && main.contains(el)) return false;
+    return !el.closest("footer");
   }
 
   const observer = new MutationObserver((mutations) => {
@@ -115,10 +134,10 @@
       return true;
     },
     // Rekam semua pesan yang sedang terlihat, kembalikan semua data-id terlihat.
-    scanVisible() {
+    async scanVisible() {
       const main = q(document, "main");
       if (!main) return [];
-      push(collect(main));
+      await push(collect(main));
       return qa(main, "message").map((n) => n.getAttribute("data-id")).filter(Boolean);
     },
     // dir: -1 ke atas, +1 ke bawah. Kembalikan true kalau sudah mentok.
@@ -140,6 +159,12 @@
         .filter(Boolean);
     },
     currentChat: chatName,
+    outsideChat,
+    // Pengaman sebelum mengetik: fokus harus di luar panel chat.
+    focusOutsideChat() {
+      const el = document.activeElement;
+      return !!el && el !== document.body && outsideChat(el);
+    },
     // Untuk `doctor`: jumlah elemen per selector.
     selectorReport() {
       const r = {};

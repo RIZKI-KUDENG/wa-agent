@@ -35,6 +35,13 @@ CREATE TABLE IF NOT EXISTS skip_stats (
     PRIMARY KEY (day, reason)
 );
 
+-- chat_id (@g.us) tiap grup allowlist, dipelajari saat grup dibuka.
+-- Allowlist dicocokkan lewat chat_id, bukan judul header yang bisa telat berganti.
+CREATE TABLE IF NOT EXISTS chat_groups (
+    chat_id   TEXT PRIMARY KEY,
+    chat_name TEXT NOT NULL
+);
+
 -- Kapan terakhir tiap grup dikunjungi (untuk full_visit_hours).
 CREATE TABLE IF NOT EXISTS chat_visits (
     chat_name  TEXT PRIMARY KEY,
@@ -134,6 +141,20 @@ def known_ids(conn: sqlite3.Connection, ids: list[str]) -> set[str]:
     marks = ",".join("?" * len(ids))
     rows = conn.execute(f"SELECT msg_id FROM messages WHERE msg_id IN ({marks})", ids)
     return {r[0] for r in rows}
+
+
+def chat_groups(conn: sqlite3.Connection) -> dict[str, str]:
+    return {r[0]: r[1] for r in conn.execute("SELECT chat_id, chat_name FROM chat_groups")}
+
+
+def set_chat_group(conn: sqlite3.Connection, chat_id: str, chat_name: str) -> None:
+    conn.execute("DELETE FROM chat_groups WHERE chat_name = ? AND chat_id != ?", (chat_name, chat_id))
+    conn.execute(
+        "INSERT INTO chat_groups(chat_id, chat_name) VALUES (?, ?) "
+        "ON CONFLICT(chat_id) DO UPDATE SET chat_name = excluded.chat_name",
+        (chat_id, chat_name),
+    )
+    conn.commit()
 
 
 def mark_visited(conn: sqlite3.Connection, chat_name: str, now: datetime) -> None:
