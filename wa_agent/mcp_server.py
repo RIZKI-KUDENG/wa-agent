@@ -206,6 +206,12 @@ class Tools:
                 else sqlite3.SQLITE_DENY
         if action in (sqlite3.SQLITE_SELECT, getattr(sqlite3, "SQLITE_RECURSIVE", 33)):
             return sqlite3.SQLITE_OK
+        if action == sqlite3.SQLITE_UPDATE and (arg1 or "").lower() in ("sqlite_master", "sqlite_schema") \
+                and source is None:
+            # SQLite < 3.41 memanggil authorizer untuk UPDATE sqlite_master saat
+            # konstruktor FTS5 membaca skema (MATCH ke kb_piket_fts). Tidak ada yang
+            # benar-benar ditulis: koneksi mode=ro dan query_only=ON menolak tulisan apa pun.
+            return sqlite3.SQLITE_OK
         return sqlite3.SQLITE_DENY
 
     @staticmethod
