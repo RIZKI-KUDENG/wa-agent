@@ -342,9 +342,11 @@ Cek relevansi sebelum menjawab (tanpa API key):
 - Saringan gejala: kalau pertanyaan menyebut gejala (muncul, error/gagal, hilang,
   dobel, lunas, lambat, nyangkut), kasusnya harus menyebut gejala yang sama.
 - Ambang embedding di `[autoreply]` (hanya kalau `[kb] embedding_dir` diisi):
-  `min_cos` (0.55) = makna saja cukup jadi kandidat; `wajib_cos` (0 = mati) =
-  kalau diisi, kasus dengan cos di bawahnya selalu dibuang walau berbagi kata;
-  `kuat_cos` (0.65) = batas pembuka yang yakin. Lihat skor cos tiap kasus dengan
+  `min_cos` (0.55) = makna saja cukup jadi kandidat; `wajib_cos` (0.6; 0 = mati) =
+  kasus dengan cos di bawahnya selalu dibuang walau berbagi kata;
+  `kuat_cos` (0.7) = batas pembuka yang yakin. Nilai default dikalibrasi dengan
+  embedding statis bekko pada ~70 pertanyaan berlabel (lihat catatan di
+  `config.example.toml`). Lihat skor cos tiap kasus dengan
   `wa-agent kb-cari "pertanyaan"`, lalu atur `wajib_cos` sedikit di atas skor
   kasus yang nyasar dan di bawah skor kasus yang benar.
 - Opsional `rerank = "claude"`: Claude ikut menilai kandidat (butuh

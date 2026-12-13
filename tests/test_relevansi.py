@@ -196,6 +196,7 @@ class TestEmbedding(unittest.TestCase):
         # Pertanyaan tanpa gejala, supaya yang diuji ambang cos saja.
         Q = "billing belum beres"
         c = cfg()
+        c.autoreply_wajib_cos = 0.0
         self.assertIn("lunas", self.jawab(c, Q, rows))
         c.autoreply_wajib_cos = 0.5
         txt = self.jawab(c, Q, rows)
@@ -216,6 +217,28 @@ class TestEmbedding(unittest.TestCase):
         self.assertIn("salah satu", self.jawab(c, "dobel bayar", rows))
         c.autoreply_min_cos = 0.7
         self.assertIsNone(self.jawab(c, "dobel bayar", rows))
+
+    def test_default_terkalibrasi(self):
+        # Dikalibrasi pada data piket asli (embedding statis): obrolan dan kasus
+        # nyasar berbagi kata tapi skor cos-nya < 0.6; jawaban benar umumnya >= 0.6.
+        c = cfg()
+        self.assertEqual(c.autoreply_wajib_cos, 0.6)
+        self.assertEqual(c.autoreply_kuat_cos, 0.7)
+        self.assertEqual(autoreply.KUAT_COS, 0.7)
+
+    def test_default_wajib_cos_membuang_kasus_nyasar(self):
+        # Berbagi 2 kata (lolos saringan kata) tapi maknanya jauh: diam.
+        rows = [baris("kendala akses inaportnet", "dapat dicoba kembali", 2, 2, 0.58)]
+        self.assertIsNone(self.jawab(cfg(), "akses portos kendala", rows))
+        rows = [baris("billing tidak muncul", "dilakukan resend", 2, 2, 0.85, "2026-08-11")]
+        self.assertIn("resend", self.jawab(cfg(), "billing belum muncul", rows))
+
+    def test_default_kuat_cos_pembuka_ragu_di_bawah_070(self):
+        # cos 0.65 (dulu dianggap yakin) sekarang "mungkin mirip".
+        rows = [baris("tagihan ganda", "bayarkan salah satu", 0, 2, 0.65)]
+        self.assertTrue(self.jawab(cfg(), "dobel bayar", rows).startswith("Ada kasus yang mungkin"))
+        rows = [baris("tagihan ganda", "bayarkan salah satu", 0, 2, 0.72)]
+        self.assertTrue(self.jawab(cfg(), "dobel bayar", rows).startswith("Kasus seperti ini"))
 
     def test_kuat_cos_mengatur_pembuka(self):
         rows = [baris("tagihan ganda", "bayarkan salah satu", 0, 2, 0.6)]
