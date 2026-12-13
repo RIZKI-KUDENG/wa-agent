@@ -84,7 +84,8 @@ def main() -> int:
                   f"[{r['kategori']}] {r['permasalahan']}  ->  {r['tindak_lanjut']}")
     elif args.cmd == "jawab":
         from . import autoreply
-        print(autoreply.answer(cfg, conn, autoreply.question_of(cfg, args.teks)))
+        jawab = autoreply.answer(cfg, conn, autoreply.question_of(cfg, args.teks))
+        print(jawab if jawab is not None else "(tidak ada kasus yang cocok; tidak dijawab)")
     return 0
 
 

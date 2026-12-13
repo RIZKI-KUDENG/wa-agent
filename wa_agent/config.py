@@ -59,6 +59,11 @@ class Config:
     autoreply_model: str = "claude-opus-5-5"
     autoreply_effort: str = "medium"
     autoreply_top_k: int = 12
+    # Penilaian relevansi kasus oleh Claude: auto (kalau ANTHROPIC_API_KEY ada) | claude | mati
+    autoreply_rerank: str = "auto"
+    autoreply_rerank_effort: str = "low"
+    # Kalau tidak ada kasus yang cocok: diam (tidak membalas) | balas ("belum menemukan...")
+    autoreply_no_match: str = "diam"
 
     @property
     def allowed(self) -> set[str]:
@@ -138,4 +143,7 @@ def load(path: str) -> Config:
         autoreply_model=ar.get("model", "claude-opus-5-5"),
         autoreply_effort=ar.get("effort", "medium"),
         autoreply_top_k=int(ar.get("top_k", 12)),
+        autoreply_rerank=ar.get("rerank", "auto"),
+        autoreply_rerank_effort=ar.get("rerank_effort", "low"),
+        autoreply_no_match=ar.get("no_match", "diam"),
     )

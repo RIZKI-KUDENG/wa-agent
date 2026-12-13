@@ -279,7 +279,7 @@ Pertimbangkan ini terhadap kebijakan instansi dan UU PDP.
 Kalau pengirim di `[autoreply] senders` men-tag akun ini di grup allowlist,
 collector mencari kasus serupa di Google Sheets "FORM PIKET" (`[kb] sheets`),
 lalu membalas langsung ke grup **tanpa persetujuan**. Mode `template` (default,
-gratis) membalas dengan 3 kasus paling mirip apa adanya; mode `claude`
+gratis) membalas dengan kasus yang lolos cek relevansi (di bawah) apa adanya; mode `claude`
 merangkumnya dengan Claude API. Catatan piket juga bisa dicari lewat MCP
 (`cari_catatan_piket`). Pesan lain dan tag dari orang lain diabaikan. `kirim_pesan`
 lewat MCP tetap dua langkah.
@@ -320,8 +320,23 @@ import shutil; shutil.copy(hf_hub_download(repo, "tokenizer.json"), "tokenizer.j
 PY
 ```
 
-Hasil pencarian digabung dengan reciprocal rank fusion; balasan template hanya
-memakai kasus yang cocok minimal 2 kata atau kemiripan makna >= 0.55.
+Hasil pencarian digabung dengan reciprocal rank fusion; kasus yang dipertimbangkan
+hanya yang cocok minimal 2 kata atau kemiripan makna >= 0.55.
+
+Cek relevansi sebelum menjawab:
+
+- `rerank = "auto"` (default): kalau `ANTHROPIC_API_KEY` ada, sampai `top_k`
+  kandidat dinilai Claude (`autoreply_model`, effort `rerank_effort`), dan hanya
+  kasus dengan masalah dan maksud yang sama yang dipakai. Tanpa kunci, atau
+  `rerank = "mati"`, dipakai saringan kata: kalau pertanyaannya soal
+  mengubah/membatalkan/salah input, kasusnya juga harus soal itu dan berbagi
+  objek (pandu, PKK, PPK, ...). Kalau penilaian Claude gagal, saringan kata dipakai.
+- Tidak ada kasus yang cocok: `no_match = "diam"` (default) tidak membalas, status
+  `tidak_cocok` di tabel autoreply. `no_match = "balas"` membalas "belum
+  menemukan kasus serupa".
+- Kalimat pembuka hanya yakin ("Kasus seperti ini sudah beberapa kali masuk")
+  kalau semua kasusnya cocok kuat; selain itu "Ada kasus yang mungkin mirip...,
+  mohon dicek lagi".
 
 Uji tanpa mengirim apa pun:
 

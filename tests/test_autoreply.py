@@ -71,7 +71,7 @@ class TestHandle(unittest.TestCase):
 
     def test_masuk_outbox_disetujui_sekali_saja(self):
         t = autoreply.Trigger("grup a@grup/ABC123456789", "Grup A", "@kudeng double billing?")
-        with mock.patch.object(autoreply, "ask_claude", return_value="Bayar salah satu saja."):
+        with mock.patch.object(autoreply, "answer", return_value="Bayar salah satu saja."):
             self.assertEqual(autoreply.handle(self.c, t, NOW), "dijawab")
             self.assertEqual(autoreply.handle(self.c, t, NOW), "sudah_diproses")
         conn = db.connect(self.c.db_path)
@@ -87,6 +87,22 @@ class TestHandle(unittest.TestCase):
             res = [autoreply.handle(self.c, autoreply.Trigger(f"id{i}", "Grup A", "@kudeng x"), NOW)
                    for i in range(3)]
         self.assertEqual(res, ["dijawab", "dijawab", "dilewati"])
+
+    def test_tidak_cocok_diam(self):
+        t = autoreply.Trigger("grup a@grup/X1", "Grup A", "@kudeng cuaca buruk kapal tertahan")
+        with mock.patch.object(autoreply, "answer", return_value=None):
+            self.assertEqual(autoreply.handle(self.c, t, NOW), "tidak_cocok")
+        conn = db.connect(self.c.db_path)
+        self.assertEqual(conn.execute("SELECT COUNT(*) FROM outbox").fetchone()[0], 0)
+        self.assertEqual(conn.execute("SELECT status FROM autoreply").fetchone()[0], "tidak_cocok")
+
+    def test_tidak_cocok_balas(self):
+        self.c.autoreply_no_match = "balas"
+        t = autoreply.Trigger("grup a@grup/X2", "Grup A", "@kudeng cuaca buruk kapal tertahan")
+        with mock.patch.object(autoreply, "answer", return_value=None):
+            self.assertEqual(autoreply.handle(self.c, t, NOW), "dijawab")
+        conn = db.connect(self.c.db_path)
+        self.assertIn("belum menemukan", conn.execute("SELECT text FROM outbox").fetchone()[0])
 
     def test_tanpa_api_key(self):
         with mock.patch.dict("os.environ", {}, clear=True):
