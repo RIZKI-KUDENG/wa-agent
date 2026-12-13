@@ -133,8 +133,17 @@ class TestTools(unittest.TestCase):
     def test_query_baca_batasi_ukuran(self):
         with self.assertRaisesRegex(ValueError, "RAM"):
             self.t.query_baca("SELECT randomblob(200000000)")
-        # printf yang melewati batas menghasilkan NULL, bukan string raksasa
-        self.assertEqual(self.t.query_baca("SELECT printf('%.*c', 300000000, 'x')")["baris"], [[None]])
+        # printf yang melewati batas tidak menghasilkan string raksasa: SQLite lama
+        # mengembalikan NULL, SQLite baru (>= 3.5x) menolak dengan "too big".
+        try:
+            r = self.t.query_baca("SELECT printf('%.*c', 300000000, 'x')")
+        except ValueError as e:
+            self.assertIn("RAM", str(e))
+        else:
+            self.assertEqual(r["baris"], [[None]])
+        # UPDATE ke sqlite_master tetap tidak bisa (bukan SELECT, koneksi read-only)
+        with self.assertRaises(ValueError):
+            self.t.query_baca("UPDATE sqlite_master SET type='x'")
         v = self.t.query_baca("SELECT printf('%.*c', 5000, 'x')")["baris"][0][0]
         self.assertTrue(v.startswith("x" * mcp_server.QUERY_MAX_CELL_CHARS))
         self.assertIn("dipotong, total 5000", v)
