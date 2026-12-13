@@ -193,4 +193,15 @@ assert.equal(got.find((m) => m.data_id === "AC00000000000001").quoted_text, null
 const sq = w.__waAgent.messageSample(1)[0];
 assert.equal(sq.ada_kutipan, true);
 assert.equal(sq.panjang_kutipan, "SPOG manifest lama gimana?".length);
+// balasan ke pesan FOTO: blok kutipan tidak cocok selector "quoted" dan teks
+// caption-nya span.selectable-text. Teks utama tetap balasan, bukan caption.
+list.insertAdjacentHTML("beforeend",
+  `<div data-id="AC00000000000011"><span data-icon="tail-in"></span>` +
+  `<div class="copyable-text" data-pre-plain-text="[20.23, 13/12/2026] Rizki Arya: ">` +
+  `<div role="button"><span dir="auto">Jidan</span><img src="blob:https://x/2">` +
+  `<span class="selectable-text" dir="auto">pak ijin mau bertanya soal SPK pandu</span></div>` +
+  `<span class="selectable-text" dir="ltr"><span role="button">@Kudeng Bisnis</span> bantu jawab</span></div></div>`);
+await w.__waAgent.scanVisible();
+const foto = got.find((m) => m.data_id === "AC00000000000011");
+assert.equal(foto.text, "@Kudeng Bisnis bantu jawab");
 console.log("observer.js: semua uji lolos");

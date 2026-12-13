@@ -97,6 +97,21 @@
 
   // Blok kutipan (pesan ini membalas pesan lain lewat "Balas"/reply).
   // Kembalikan {el, text, author} atau null.
+  // Blok kutipan apa pun (termasuk kutipan foto/dokumen yang teksnya tidak
+  // terbaca). Dipakai untuk MENGECUALIKAN teks kutipan dari teks utama.
+  // Fallback: tombol (role=button) di dalam pembungkus teks yang berisi teks
+  // sebelum teks utama; di WA Web itu blok kutipan yang bisa diklik.
+  function quoteBlocks(node, copy) {
+    const out = qa(node, "quoted");
+    if (copy) {
+      for (const b of copy.querySelectorAll("[role='button']")) {
+        if (!out.some((e) => e.contains(b) || b.contains(e)) &&
+            b.querySelector((S().text || []).join(",") || "span")) out.push(b);
+      }
+    }
+    return out;
+  }
+
   function quoteOf(node) {
     const el = q(node, "quoted");
     if (!el) return null;
@@ -114,10 +129,10 @@
   }
 
   // Elemen teks utama pesan, bukan teks di dalam blok kutipan.
-  function mainTextEl(copy, quoteEl) {
+  function mainTextEl(copy, quoteEls) {
     for (const sel of S().text || []) {
       for (const el of copy.querySelectorAll(sel)) {
-        if (!quoteEl || !quoteEl.contains(el)) return el;
+        if (!quoteEls.some((b) => b.contains(el))) return el;
       }
     }
     return null;
@@ -137,7 +152,9 @@
     const quote = quoteOf(node);
     if (copy) {
       pre = copy.getAttribute("data-pre-plain-text");
-      const tEl = mainTextEl(copy, quote ? quote.el : null);
+      const blocks = quoteBlocks(node, copy);
+      if (quote && !blocks.includes(quote.el)) blocks.push(quote.el);
+      const tEl = mainTextEl(copy, blocks);
       text = tEl ? textOf(tEl).trim() : "";
     }
     // Isi belum dirender (atau pesan sistem): jangan tandai "seen", biar
