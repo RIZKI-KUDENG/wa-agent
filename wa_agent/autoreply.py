@@ -309,17 +309,22 @@ def _aksi(text: str | None) -> bool:
     return any(_AKSI_RE.match(w) for w in _kata(text))
 
 
-def _dasar(r: dict) -> bool:
-    """Saringan lama: minimal 2 kata pertanyaan muncul, atau maknanya mirip."""
+def _dasar(r: dict, min_cos: float = kb.MIN_COS) -> bool:
+    """Saringan dasar: minimal 2 kata pertanyaan muncul, atau maknanya mirip
+    (embedding, cos >= min_cos)."""
+    if r.get("lolos"):  # sudah disaring di answer() dengan ambang dari config
+        return True
     return (r.get("cocok", 1) >= min(2, r.get("kata", 1)) and r.get("kata", 1) > 0) \
-        or r.get("cos", 0.0) >= kb.MIN_COS
+        or r.get("cos", 0.0) >= min_cos
 
 
-def _kuat(r: dict) -> bool:
+def _kuat(r: dict, kuat_cos: float | None = None) -> bool:
     """Kecocokan cukup kuat untuk dijawab dengan yakin."""
+    if "kuat" in r:  # sudah dihitung di answer() dengan ambang dari config
+        return r["kuat"]
     if r.get("nilai") is not None:  # lolos penilaian Claude
         return True
-    if r.get("cos", 0.0) >= KUAT_COS:
+    if r.get("cos", 0.0) >= (KUAT_COS if kuat_cos is None else kuat_cos):
         return True
     kata = r.get("kata", 1) or 1
     return r.get("cocok", 0) >= min(2, kata) and r.get("cocok", 0) / kata >= 0.5
@@ -337,7 +342,7 @@ _UMUM = {
 }
 
 
-def saring(question: str | None, rows: list[dict]) -> list[dict]:
+def saring(question: str | None, rows: list[dict], min_cos: float = kb.MIN_COS) -> list[dict]:
     """Buang kasus yang hanya kebetulan berbagi kata dengan pertanyaan.
 
     Kalau pertanyaan soal mengubah/membatalkan/salah input ("salah menunjuk
@@ -345,14 +350,14 @@ def saring(question: str | None, rows: list[dict]) -> list[dict]:
     minimal satu kata lain (objeknya, misal pandu/PKK/PPK). Kasus "PKK
     menunjuk pandu tanpa SPK" tidak lagi dianggap jawaban hanya karena sama-sama
     menyebut pandu."""
-    rows = [r for r in rows if _dasar(r)]
+    rows = [r for r in rows if _dasar(r, min_cos)]
     if not question or not _aksi(question):
         return rows
     objek = [w for w in kb.terms(kb.expand(question))
              if not _AKSI_RE.match(w) and w not in _UMUM]
     out = []
     for r in rows:
-        if r.get("nilai") is not None:  # sudah dinilai Claude
+        if r.get("nilai") is not None or r.get("lolos"):  # sudah dinilai / disaring
             out.append(r)
             continue
         if not _aksi(r.get("permasalahan")):
@@ -420,7 +425,7 @@ def nilai_claude(cfg: Config, question: str, rows: list[dict]) -> list[int]:
 
 
 def _pakai_claude_menilai(cfg: Config) -> bool:
-    mode = (cfg.autoreply_rerank or "auto").casefold()
+    mode = (cfg.autoreply_rerank or "mati").casefold()
     if mode in ("mati", "off", "tidak"):
         return False
     if mode == "claude":
@@ -452,8 +457,13 @@ def _short(t: str | None, n: int = 350) -> str:
 def answer(cfg: Config, conn: sqlite3.Connection, question: str) -> str | None:
     """Teks jawaban, atau None kalau tidak ada kasus yang benar-benar cocok."""
     from . import embed
-    rows = kb.search(conn, question, cfg.autoreply_top_k, emb=embed.get(cfg.kb_embedding_dir))
-    kandidat = [r for r in rows if _dasar(r)]
+    emb = embed.get(cfg.kb_embedding_dir)
+    rows = kb.search(conn, question, cfg.autoreply_top_k, emb=emb)
+    min_cos = cfg.autoreply_min_cos
+    kandidat = [r for r in rows if _dasar(r, min_cos)]
+    if emb is not None and cfg.autoreply_wajib_cos > 0:
+        # Ambang makna wajib: kasus yang maknanya jauh dibuang walau berbagi kata.
+        kandidat = [r for r in kandidat if r.get("cos", 0.0) >= cfg.autoreply_wajib_cos]
     rows = None
     if kandidat and _pakai_claude_menilai(cfg):
         try:
@@ -464,9 +474,10 @@ def answer(cfg: Config, conn: sqlite3.Connection, question: str) -> str | None:
         else:
             rows = [kandidat[i] | {"nilai": k} for k, i in enumerate(pilih)]
     if rows is None:
-        rows = saring(question, kandidat)
+        rows = saring(question, kandidat, min_cos)
     if not rows:
         return None
+    rows = [r | {"lolos": True, "kuat": _kuat(r, cfg.autoreply_kuat_cos)} for r in rows]
     if cfg.autoreply_mode == "claude":
         return ask_claude(cfg, question, rows)
     return template_reply(rows, question=question)

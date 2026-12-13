@@ -118,13 +118,23 @@ model = "claude-opus-5-5"
 effort = "medium"
 # Jumlah kandidat kasus yang dicari dan dinilai.
 top_k = 12
-# Penilaian relevansi sebelum menjawab (juga untuk mode "template"):
-# "auto" = Claude memilih kasus yang benar-benar menjawab maksud pertanyaan kalau
-# ANTHROPIC_API_KEY ada (satu panggilan kecil per tag), kalau tidak pakai
-# saringan kata. "claude" = selalu Claude. "mati" = saringan kata saja (gratis).
-# Saringan kata: pertanyaan soal ubah/ganti/batal/salah hanya dijawab dengan
-# kasus yang juga soal ubah/ganti/batal/salah.
-rerank = "auto"
+# Cek relevansi sebelum menjawab (tanpa API key):
+# - Saringan kata: pertanyaan soal ubah/ganti/batal/salah hanya dijawab dengan
+#   kasus yang juga soal ubah/ganti/batal/salah dan menyebut objek yang sama
+#   (pandu, PKK, PPK, ...).
+# - Ambang embedding (hanya kalau [kb] embedding_dir diisi). Lihat skor cos tiap
+#   kasus dengan: wa-agent kb-cari "pertanyaan"
+#   min_cos  : kasus dengan cos >= ini ikut dipertimbangkan walau katanya beda.
+#   wajib_cos: kalau > 0, kasus dengan cos di bawah ini selalu dibuang walau
+#              berbagi kata (0 = mati). Naikkan kalau masih ada jawaban nyasar.
+#   kuat_cos : kalimat pembuka yakin hanya kalau cos >= ini (atau kata cocok
+#              setidaknya separuh); selain itu "mungkin mirip, mohon dicek".
+min_cos = 0.55
+wajib_cos = 0.0
+kuat_cos = 0.65
+# Penilaian tambahan oleh Claude (butuh ANTHROPIC_API_KEY, satu panggilan kecil
+# per tag): "mati" (default), "claude" = selalu, "auto" = kalau kunci ada.
+rerank = "mati"
 rerank_effort = "low"
 # Kalau tidak ada kasus yang cocok: "diam" (tidak membalas, tercatat di tabel
 # autoreply sebagai tidak_cocok) atau "balas" ("belum menemukan kasus serupa...").

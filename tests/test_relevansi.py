@@ -156,3 +156,68 @@ class TestYangDuluBenar(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+def baris(p, t, cocok, kata, cos, tgl="2026-01-01"):
+    return {"id": abs(hash(p)) % 10**6, "sheet_id": "uji", "tanggal": tgl, "kategori": "KONSULTASI",
+            "permasalahan": p, "tindak_lanjut": t, "cocok": cocok, "kata": kata, "cos": cos,
+            "jumlah": 1}
+
+
+class TestEmbedding(unittest.TestCase):
+    """Ambang embedding dari config, tanpa API key (skor cos dibuat-buat)."""
+
+    def setUp(self):
+        self.conn = db.connect(":memory:")
+        kb.init(self.conn)
+
+    def tearDown(self):
+        self.conn.close()
+
+    def jawab(self, c, q, rows, emb=True):
+        with mock.patch("wa_agent.embed.get", return_value=object() if emb else None), \
+                mock.patch.object(autoreply.kb, "search", return_value=rows):
+            return autoreply.answer(c, self.conn, q)
+
+    def test_pandu_pengecoh_mirip_makna_tetap_dibuang(self):
+        # Embedding statis menganggap kasus pandu lain sangat mirip; saringan kata
+        # soal ubah/batal tetap membuangnya.
+        rows = [baris("PKK menunjuk pandu pengajuan sudah spog tanpa diajukan SPK Pandu oleh BUP",
+                      "penguna jasa mengajukan SPOG tanpa pandu", 3, 20, 0.82, "2026-09-16"),
+                baris("cara membatalkan pkk", "batalkan melalui akuan terakhir", 2, 20, 0.61,
+                      "2026-11-30")]
+        txt = self.jawab(cfg(), PANDU, rows)
+        self.assertNotIn("16/09", txt)
+        self.assertIn("30/11", txt)
+
+    def test_wajib_cos_membuang_yang_maknanya_jauh(self):
+        rows = [baris("billing sudah bayar tapi belum lunas", "cek lunas ke inaportnet", 2, 3, 0.31),
+                baris("billing belum muncul", "resend billing", 3, 3, 0.9, "2026-01-09")]
+        c = cfg()
+        self.assertIn("lunas", self.jawab(c, "billing belum muncul", rows))
+        c.autoreply_wajib_cos = 0.5
+        txt = self.jawab(c, "billing belum muncul", rows)
+        self.assertNotIn("lunas", txt)
+        self.assertIn("resend", txt)
+        c.autoreply_wajib_cos = 0.95
+        self.assertIsNone(self.jawab(c, "billing belum muncul", rows))
+
+    def test_wajib_cos_diabaikan_tanpa_embedding(self):
+        rows = [baris("billing belum muncul", "resend billing", 3, 3, 0.0)]
+        c = cfg()
+        c.autoreply_wajib_cos = 0.5
+        self.assertIn("resend", self.jawab(c, "billing belum muncul", rows, emb=False))
+
+    def test_min_cos(self):
+        rows = [baris("tagihan ganda", "bayarkan salah satu", 0, 2, 0.6)]
+        c = cfg()
+        self.assertIn("salah satu", self.jawab(c, "dobel bayar", rows))
+        c.autoreply_min_cos = 0.7
+        self.assertIsNone(self.jawab(c, "dobel bayar", rows))
+
+    def test_kuat_cos_mengatur_pembuka(self):
+        rows = [baris("tagihan ganda", "bayarkan salah satu", 0, 2, 0.6)]
+        c = cfg()
+        self.assertTrue(self.jawab(c, "dobel bayar", rows).startswith("Ada kasus yang mungkin"))
+        c.autoreply_kuat_cos = 0.55
+        self.assertTrue(self.jawab(c, "dobel bayar", rows).startswith("Kasus seperti ini"))

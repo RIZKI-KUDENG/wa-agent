@@ -323,14 +323,18 @@ PY
 Hasil pencarian digabung dengan reciprocal rank fusion; kasus yang dipertimbangkan
 hanya yang cocok minimal 2 kata atau kemiripan makna >= 0.55.
 
-Cek relevansi sebelum menjawab:
+Cek relevansi sebelum menjawab (tanpa API key):
 
-- `rerank = "auto"` (default): kalau `ANTHROPIC_API_KEY` ada, sampai `top_k`
-  kandidat dinilai Claude (`autoreply_model`, effort `rerank_effort`), dan hanya
-  kasus dengan masalah dan maksud yang sama yang dipakai. Tanpa kunci, atau
-  `rerank = "mati"`, dipakai saringan kata: kalau pertanyaannya soal
-  mengubah/membatalkan/salah input, kasusnya juga harus soal itu dan berbagi
-  objek (pandu, PKK, PPK, ...). Kalau penilaian Claude gagal, saringan kata dipakai.
+- Saringan kata: kalau pertanyaannya soal mengubah/membatalkan/salah input,
+  kasusnya juga harus soal itu dan berbagi objek (pandu, PKK, PPK, ...).
+- Ambang embedding di `[autoreply]` (hanya kalau `[kb] embedding_dir` diisi):
+  `min_cos` (0.55) = makna saja cukup jadi kandidat; `wajib_cos` (0 = mati) =
+  kalau diisi, kasus dengan cos di bawahnya selalu dibuang walau berbagi kata;
+  `kuat_cos` (0.65) = batas pembuka yang yakin. Lihat skor cos tiap kasus dengan
+  `wa-agent kb-cari "pertanyaan"`, lalu atur `wajib_cos` sedikit di atas skor
+  kasus yang nyasar dan di bawah skor kasus yang benar.
+- Opsional `rerank = "claude"`: Claude ikut menilai kandidat (butuh
+  `ANTHROPIC_API_KEY`). Default `"mati"`. Kalau penilaian gagal, saringan di atas dipakai.
 - Tidak ada kasus yang cocok: `no_match = "diam"` (default) tidak membalas, status
   `tidak_cocok` di tabel autoreply. `no_match = "balas"` membalas "belum
   menemukan kasus serupa".
