@@ -193,14 +193,16 @@ class TestEmbedding(unittest.TestCase):
     def test_wajib_cos_membuang_yang_maknanya_jauh(self):
         rows = [baris("billing sudah bayar tapi belum lunas", "cek lunas ke inaportnet", 2, 3, 0.31),
                 baris("billing belum muncul", "resend billing", 3, 3, 0.9, "2026-01-09")]
+        # Pertanyaan tanpa gejala, supaya yang diuji ambang cos saja.
+        Q = "billing belum beres"
         c = cfg()
-        self.assertIn("lunas", self.jawab(c, "billing belum muncul", rows))
+        self.assertIn("lunas", self.jawab(c, Q, rows))
         c.autoreply_wajib_cos = 0.5
-        txt = self.jawab(c, "billing belum muncul", rows)
+        txt = self.jawab(c, Q, rows)
         self.assertNotIn("lunas", txt)
         self.assertIn("resend", txt)
         c.autoreply_wajib_cos = 0.95
-        self.assertIsNone(self.jawab(c, "billing belum muncul", rows))
+        self.assertIsNone(self.jawab(c, Q, rows))
 
     def test_wajib_cos_diabaikan_tanpa_embedding(self):
         rows = [baris("billing belum muncul", "resend billing", 3, 3, 0.0)]
@@ -221,3 +223,42 @@ class TestEmbedding(unittest.TestCase):
         self.assertTrue(self.jawab(c, "dobel bayar", rows).startswith("Ada kasus yang mungkin"))
         c.autoreply_kuat_cos = 0.55
         self.assertTrue(self.jawab(c, "dobel bayar", rows).startswith("Kasus seperti ini"))
+
+
+class TestCelah(unittest.TestCase):
+    """Celah yang ditemukan saat review: 'salah satu', gejala beda, objek beda."""
+
+    def setUp(self):
+        self.conn = db.connect(":memory:")
+        isi(self.conn)
+
+    def tearDown(self):
+        self.conn.close()
+
+    def test_salah_bukan_niat_mengubah(self):
+        for t in ["bayar salah satu boleh?", "nominal billing salah", "nominal billing salah ya",
+                  "salah sistem kah"]:
+            self.assertFalse(autoreply._aksi(t), t)
+        for t in ["salah input", "salah menunjuk pandu", "kesalahan input lokasi"]:
+            self.assertTrue(autoreply._aksi(t), t)
+
+    def test_double_billing_salah_satu_tetap_dijawab(self):
+        txt = autoreply.answer(cfg(), self.conn, "double billing, bayar salah satu boleh?")
+        self.assertIsNotNone(txt)
+        self.assertIn("double billing", txt)
+
+    def test_gejala_beda_tidak_dipakai(self):
+        # Kasus pandu yang ada tidak menyebut "muncul": lebih baik diam.
+        self.assertIsNone(autoreply.answer(cfg(), self.conn, "pandu tidak muncul di SPOG"))
+
+    def test_gejala_sama_tetap_dijawab(self):
+        self.assertIn("resend", autoreply.answer(cfg(), self.conn, "billing tidak muncul"))
+        self.assertIn("24/11", autoreply.answer(cfg(), self.conn, "spog error terus"))
+
+    def test_objek_ubah_harus_sama(self):
+        # Kasus "kesalahan input nota pandu" hanya berbagi kata "input"/"lokasi".
+        self.assertIsNone(autoreply.answer(cfg(), self.conn, "salah input lokasi billing"))
+
+    def test_objek_sama_tetap_dijawab(self):
+        txt = autoreply.answer(cfg(), self.conn, "mau ganti nama kapal di pkk")
+        self.assertIn("22/03", txt)

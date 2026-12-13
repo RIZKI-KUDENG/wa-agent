@@ -326,7 +326,10 @@ hanya yang cocok minimal 2 kata atau kemiripan makna >= 0.55.
 Cek relevansi sebelum menjawab (tanpa API key):
 
 - Saringan kata: kalau pertanyaannya soal mengubah/membatalkan/salah input,
-  kasusnya juga harus soal itu dan berbagi objek (pandu, PKK, PPK, ...).
+  kasusnya juga harus soal itu dan berbagi objek (pandu, PKK, PPK, billing, ...).
+  "salah satu" atau "nominal salah" tidak dianggap niat mengubah.
+- Saringan gejala: kalau pertanyaan menyebut gejala (muncul, error/gagal, hilang,
+  dobel, lunas, lambat, nyangkut), kasusnya harus menyebut gejala yang sama.
 - Ambang embedding di `[autoreply]` (hanya kalau `[kb] embedding_dir` diisi):
   `min_cos` (0.55) = makna saja cukup jadi kandidat; `wajib_cos` (0 = mati) =
   kalau diisi, kasus dengan cos di bawahnya selalu dibuang walau berbagi kata;

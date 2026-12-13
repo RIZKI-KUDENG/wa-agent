@@ -304,9 +304,67 @@ def _kata(text: str | None) -> list[str]:
     return re.findall(r"[^\W_]+", unicodedata.normalize("NFKC", text or "").casefold())
 
 
+# "salah" setelah kata ini bukan soal salah input: "bayar salah satu saja".
+_BUKAN_SALAH = {"satu", "satunya", "sistem", "server", "aplikasi"}
+
+
 def _aksi(text: str | None) -> bool:
-    """True kalau teks menyebut ingin mengubah/membatalkan/mengoreksi sesuatu."""
-    return any(_AKSI_RE.match(w) for w in _kata(text))
+    """True kalau teks menyebut ingin mengubah/membatalkan/mengoreksi sesuatu.
+
+    "salah"/"kesalahan" hanya dihitung kalau diikuti kata yang menunjukkan apa
+    yang salah ("salah input", "salah menunjuk pandu"). "bayar salah satu" dan
+    "nominal billing salah" (keluhan, bukan niat mengubah) tidak dihitung."""
+    ws = _kata(text)
+    for i, w in enumerate(ws):
+        m = _AKSI_RE.match(w)
+        if not m:
+            continue
+        if m.group(1) == "salah":
+            nxt = ws[i + 1] if i + 1 < len(ws) else ""
+            if not nxt or nxt in _BUKAN_SALAH or nxt in kb.STOPWORDS:
+                continue
+        return True
+    return False
+
+
+# Gejala yang menentukan jenis masalah. Kalau pertanyaan menyebut salah satunya,
+# kasus yang dipakai harus menyebut gejala yang sama; kasus yang hanya berbagi
+# objek ("pandu", "spog") dengan gejala lain tidak nyambung.
+_GEJALA = {
+    "tampil": ("muncul", "tampil", "terlihat", "kelihatan", "nongol"),
+    "gagal": ("error", "eror", "gagal", "failed"),
+    "hilang": ("hilang",),
+    "ganda": ("double", "dobel", "ganda"),
+    "lunas": ("lunas", "terbayar"),
+    "lambat": ("lambat", "lemot", "loading"),
+    "tertahan": ("stuck", "nyangkut", "tertahan", "pending", "menggantung"),
+}
+
+
+def _gejala(text: str | None) -> set[str]:
+    ws = _kata(text)
+    return {g for g, stems in _GEJALA.items() if any(w.startswith(s) for w in ws for s in stems)}
+
+
+# Objek (dokumen/layanan) di aplikasi. Untuk pertanyaan ubah/batal, kasusnya
+# harus menyebut objek yang sama, bukan sekadar kata umum seperti "input".
+_ENTITAS = {
+    "pandu", "pkk", "ppk", "spog", "spb", "spk", "billing", "manifest", "rpkro", "lk3",
+    "nota", "agen", "kapal", "dermaga", "crew", "npwp", "akun", "password", "ntpn",
+    "bup", "clearance", "sertifikat", "nakhoda", "muatan", "va",
+}
+_ENTITAS_SINONIM = {"tagihan": "billing", "invoice": "billing", "bill": "billing",
+                    "kru": "crew", "nahkoda": "nakhoda", "agent": "agen"}
+
+
+def _entitas(text: str | None) -> set[str]:
+    out = set()
+    for w in _kata(text):
+        w = _ENTITAS_SINONIM.get(w, w)
+        for e in _ENTITAS:
+            if w == e or (len(e) > 3 and w.startswith(e)):
+                out.add(e)
+    return out
 
 
 def _dasar(r: dict, min_cos: float = kb.MIN_COS) -> bool:
@@ -351,8 +409,17 @@ def saring(question: str | None, rows: list[dict], min_cos: float = kb.MIN_COS) 
     menunjuk pandu tanpa SPK" tidak lagi dianggap jawaban hanya karena sama-sama
     menyebut pandu."""
     rows = [r for r in rows if _dasar(r, min_cos)]
-    if not question or not _aksi(question):
+    if not question:
         return rows
+    if not _aksi(question):
+        # Pertanyaan biasa: kalau menyebut gejala (muncul, error, dobel, ...),
+        # kasusnya harus menyebut gejala yang sama.
+        gejala = _gejala(question)
+        if not gejala:
+            return rows
+        return [r for r in rows if r.get("nilai") is not None or r.get("lolos")
+                or _gejala(r.get("permasalahan")) & gejala]
+    entitas = _entitas(question)
     objek = [w for w in kb.terms(kb.expand(question))
              if not _AKSI_RE.match(w) and w not in _UMUM]
     out = []
@@ -362,7 +429,13 @@ def saring(question: str | None, rows: list[dict], min_cos: float = kb.MIN_COS) 
             continue
         if not _aksi(r.get("permasalahan")):
             continue
-        toks = set(_kata(" ".join(filter(None, [r.get("permasalahan"), r.get("tindak_lanjut")]))))
+        teks = " ".join(filter(None, [r.get("permasalahan"), r.get("tindak_lanjut")]))
+        if entitas:
+            # Objeknya harus sama (billing dengan billing), bukan kata umum.
+            if _entitas(teks) & entitas:
+                out.append(r)
+            continue
+        toks = set(_kata(teks))
         if any(any(t.startswith(w) for t in toks) for w in objek):
             out.append(r)
     return out
