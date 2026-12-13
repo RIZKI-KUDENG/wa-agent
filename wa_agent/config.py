@@ -62,8 +62,8 @@ class Config:
     # Penilaian relevansi kasus oleh Claude: auto (kalau ANTHROPIC_API_KEY ada) | claude | mati
     autoreply_rerank: str = "mati"  # mati (tanpa API) | auto | claude
     autoreply_min_cos: float = 0.55  # makna saja cukup jadi kandidat (embedding)
-    autoreply_wajib_cos: float = 0.0  # >0: semua kasus wajib secocok ini (embedding)
-    autoreply_kuat_cos: float = 0.65  # pembuka "yakin" kalau makna setinggi ini
+    autoreply_wajib_cos: float = 0.6  # >0: semua kasus wajib secocok ini (embedding)
+    autoreply_kuat_cos: float = 0.7  # pembuka "yakin" kalau makna setinggi ini
     autoreply_rerank_effort: str = "low"
     # Kalau tidak ada kasus yang cocok: diam (tidak membalas) | balas ("belum menemukan...")
     autoreply_no_match: str = "diam"
@@ -148,8 +148,8 @@ def load(path: str) -> Config:
         autoreply_top_k=int(ar.get("top_k", 12)),
         autoreply_rerank=ar.get("rerank", "mati"),
         autoreply_min_cos=float(ar.get("min_cos", 0.55)),
-        autoreply_wajib_cos=float(ar.get("wajib_cos", 0.0)),
-        autoreply_kuat_cos=float(ar.get("kuat_cos", 0.65)),
+        autoreply_wajib_cos=float(ar.get("wajib_cos", 0.6)),
+        autoreply_kuat_cos=float(ar.get("kuat_cos", 0.7)),
         autoreply_rerank_effort=ar.get("rerank_effort", "low"),
         autoreply_no_match=ar.get("no_match", "diam"),
     )

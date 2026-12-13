@@ -129,9 +129,17 @@ top_k = 12
 #              berbagi kata (0 = mati). Naikkan kalau masih ada jawaban nyasar.
 #   kuat_cos : kalimat pembuka yakin hanya kalau cos >= ini (atau kata cocok
 #              setidaknya separuh); selain itu "mungkin mirip, mohon dicek".
+# Kalibrasi (embedding statis bekko, 47 pertanyaan + 25 obrolan berlabel):
+#   wajib_cos 0   -> menjawab 98%, kasus pertama benar 70%, obrolan dijawab 11/25
+#   wajib_cos 0.6 -> menjawab 74%, kasus pertama benar 83%, obrolan dijawab 1/25
+#   wajib_cos 0.65-> menjawab 66%, kasus pertama benar 90%, obrolan dijawab 1/25
+#   kuat_cos 0.7  -> pembuka yakin benar 89% (0.65: 81%)
+#   min_cos hampir tidak berpengaruh (kandidat umumnya lolos lewat kata cocok).
+# Pertanyaan panjang (banyak kata) skor cos-nya cenderung lebih rendah; kalau
+# bot terlalu sering diam, turunkan wajib_cos ke 0.55.
 min_cos = 0.55
-wajib_cos = 0.0
-kuat_cos = 0.65
+wajib_cos = 0.6
+kuat_cos = 0.7
 # Penilaian tambahan oleh Claude (butuh ANTHROPIC_API_KEY, satu panggilan kecil
 # per tag): "mati" (default), "claude" = selalu, "auto" = kalau kunci ada.
 rerank = "mati"

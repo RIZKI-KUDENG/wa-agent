@@ -388,7 +388,7 @@ def _kuat(r: dict, kuat_cos: float | None = None) -> bool:
     return r.get("cocok", 0) >= min(2, kata) and r.get("cocok", 0) / kata >= 0.5
 
 
-KUAT_COS = 0.65
+KUAT_COS = 0.7
 
 
 # Kata yang ada di hampir semua pertanyaan; tidak menunjukkan objek kasusnya.
