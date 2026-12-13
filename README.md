@@ -1,18 +1,24 @@
-# wa-agent: pengumpul grup WA kerja (baca saja)
+# wa-agent: agen WhatsApp Web untuk grup kerja
 
-Membuka WA Web asli di Chromium headless, merekam teks pesan dari grup yang
-kamu izinkan, menyaring basa-basi, lalu menyimpannya ke SQLite. Ringkasan LLM
-dan bot Telegram adalah langkah berikutnya; kolom `summarized_at` sudah
-disiapkan untuk itu.
+Menautkan satu akun WhatsApp lewat WA Web (Chromium headless + Playwright),
+lalu bekerja hanya di grup yang kamu izinkan. Chat pribadi tidak pernah dibuka.
 
-Secara default **tidak ada pesan yang dikirim.** Interaksi dengan halaman
-hanya klik baris chat, kotak cari, scroll, dan tombol Escape. Fitur kirim
-(`[send] enabled = true`) hanya mengirim pesan yang diusulkan agen lewat MCP
-lalu kamu setujui, satu per satu. Lihat bagian MCP di bawah.
+- **Collector**: merekam teks pesan grup ke SQLite dan membuang basa-basi
+  (stiker, "ok", "siap 🙏").
+- **Jawab otomatis**: kalau orang yang kamu tentukan men-tag akun ini, bot
+  mencari kasus serupa di basis pengetahuanmu lalu membalas ke grup. Sumbernya
+  bisa spreadsheet catatan helpdesk (Google Sheets atau .xlsx) dan tanya-jawab
+  dari grup WA. Pencariannya gabungan BM25 (SQLite FTS5) dan embedding statis
+  opsional, dengan cek relevansi supaya tidak asal jawab. Default-nya tidak
+  butuh API key; merangkum dengan Claude API bisa diaktifkan.
+- **Server MCP**: agen AI bisa membaca dan mencari pesan, mencari di basis
+  pengetahuan, menjalankan query baca ke database, dan mengusulkan pesan.
+  Pesan usulan baru terkirim setelah kamu setujui.
+- **Ringan**: cukup VPS 1 GB RAM (plus swap), jalan sebagai service systemd di
+  jam aktif yang kamu atur.
 
-Kenapa Python: Playwright Python sudah matang, `sqlite3` dan `tomllib` ada di
-stdlib (dependensi cuma Playwright), dan job ringkasan LLM nanti juga paling
-gampang ditulis di Python.
+Selain balasan otomatis, tidak ada pesan yang terkirim tanpa persetujuanmu.
+Detail tiap fitur ada di bagian bawah.
 
 ## Isi folder
 
@@ -26,9 +32,14 @@ gampang ditulis di Python.
 | `wa_agent/collector.py` | Loop pengumpul, kirim pesan outbox, perintah `doctor` |
 | `wa_agent/outbox.py` | Antrean pesan keluar: usulan, persetujuan, batas kirim |
 | `wa_agent/mcp_server.py` | MCP server (stdio dan HTTP untuk custom connector) |
+| `wa_agent/autoreply.py` | Deteksi tag, susun jawaban otomatis, cek relevansi |
+| `wa_agent/kb.py` | Basis pengetahuan dari spreadsheet: unduh, indeks FTS5, pencarian |
+| `wa_agent/embed.py` | Embedding statis opsional (numpy + tokenizers, mmap) |
+| `wa_agent/qa.py` | Pasangan tanya-jawab dari grup WA untuk basis pengetahuan |
+| `wa_agent/kamus.py` | Kamus singkatan dan salah ketik untuk merapikan balasan |
 | `config.example.toml` | Contoh konfigurasi |
 | `systemd/` | Service collector, MCP HTTP, dan timer retensi harian |
-| `tests/` | Uji filter, SQLite, collector, dan observer.js (tanpa WhatsApp) |
+| `tests/` | Uji tanpa WhatsApp: filter, SQLite, collector, autoreply, KB, MCP, observer.js |
 
 ## Setup di Ubuntu minimal (tanpa Docker)
 
@@ -385,8 +396,3 @@ dilewati). Kalau tidak ada yang jelas, bot minta ditag ulang sambil Balas.
 python3 -m unittest discover -s tests -t .       # filter, SQLite, collector, outbox, MCP
 npm i jsdom && node tests/test_observer.mjs      # observer.js di DOM tiruan
 ```
-
-## Langkah berikutnya
-
-Ringkasan bisa langsung lewat agen: `baca_pesan(hanya_belum_diringkas=true)`,
-rangkum, lalu `tandai_diringkas`.
