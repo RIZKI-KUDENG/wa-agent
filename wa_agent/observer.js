@@ -44,7 +44,7 @@
   }
 
   // Semua teks kandidat judul di header chat. Header grup memuat nama grup
-  // dan daftar anggota ("Rizki, Anda"), jadi kembalikan semuanya.
+  // dan daftar anggota ("Budi, Anda"), jadi kembalikan semuanya.
   function headerTitles() {
     const main = q(document, "main");
     if (!main) return [];
@@ -64,7 +64,7 @@
 
   // Ambil satu gelembung pesan. Kembalikan null kalau belum siap/sudah dilihat.
   // Header chat grup: sebentar berisi "klik di sini untuk melihat info grup",
-  // lalu berganti daftar anggota yang diakhiri "Anda"/"You" ("Rizki, Anda").
+  // lalu berganti daftar anggota yang diakhiri "Anda"/"You" ("Budi, Anda").
   function isGroupChat() {
     if (q(document, "group_header")) return true;
     return headerTitles().some((t) => /,\s*(Anda|You)\s*$/i.test(t));
