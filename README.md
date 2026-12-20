@@ -1,47 +1,37 @@
 # wa-agent
 
-Agen WhatsApp Web yang merekam pesan grup dan menjawab pertanyaan dari basis
-pengetahuanmu sendiri (RAG), tanpa API key. Satu akun WhatsApp ditautkan lewat
-WA Web (Chromium headless + Playwright), lalu agen hanya bekerja di grup yang
-kamu izinkan.
-
-Contoh pemakaian:
-
-- **Customer service.** Pelanggan bertanya atau mengeluh di grup support. CS
-  cukup Balas pesan itu sambil men-tag akun bot, lalu bot menjawab dari catatan
-  kasus lama dan tanya-jawab sebelumnya.
-- **Helpdesk internal.** Tim piket atau IT menjawab kendala aplikasi yang
-  berulang dari catatan tindak lanjut di spreadsheet.
-- **Komunitas atau kelas.** FAQ yang terus ditanyakan ulang dijawab dari
-  riwayat tanya-jawab grup.
-- **Arsip dan ringkasan.** Agen AI lewat MCP membaca, mencari, dan merangkum
-  isi grup.
-
-Saat ini agen hanya bekerja di **grup**. Chat pribadi tidak pernah dibuka, jadi
-bot belum bisa menjawab pelanggan yang menghubungi lewat chat pribadi.
+Agen WhatsApp Web yang bisa kamu pakai untuk apa saja: merekam percakapan,
+menjawab pertanyaan otomatis dari basis pengetahuanmu sendiri (RAG), atau
+memberi agen AI akses ke WhatsApp lewat MCP. Satu akun WhatsApp ditautkan lewat
+WA Web (Chromium headless + Playwright). Mau dipakai untuk customer service,
+helpdesk, komunitas, atau hal lain, silakan sesuaikan dengan kebutuhanmu.
 
 > **Peringatan.** Otomasi WA Web tidak didukung resmi oleh WhatsApp dan bisa
 > melanggar ketentuan layanannya. Akun yang dipakai berisiko dibatasi atau
 > diblokir. Pakai nomor yang siap menanggung risiko itu, dan ingat bahwa isi
-> grup adalah data orang lain.
+> percakapan adalah data orang lain.
 
 ## Fitur
 
 - **Collector.** Merekam teks pesan grup ke SQLite dan membuang basa-basi
   (stiker, "ok", "siap 🙏"). Grup dibuka hampir realtime saat ada badge belum
   dibaca, plus putaran berkala.
-- **Jawab otomatis (RAG).** Kalau orang yang kamu tentukan (misal tim CS)
-  men-tag akun ini, bot mencari kasus serupa di basis pengetahuan lalu membalas
-  ke grup. Sumbernya spreadsheet tanya-jawab atau catatan kasus (Google Sheets
-  atau .xlsx) dan tanya-jawab dari grup WA. Pencarian memakai BM25 (SQLite FTS5) dan embedding statis opsional, dengan cek
-  relevansi supaya tidak asal jawab. Default-nya tanpa API key.
+- **Jawab otomatis (RAG).** Kalau orang yang kamu tentukan men-tag akun ini,
+  bot mencari kasus serupa di basis pengetahuan lalu membalas. Sumbernya
+  spreadsheet tanya-jawab atau catatan kasus (Google Sheets atau .xlsx) dan
+  tanya-jawab dari grup WA. Pencarian memakai BM25 (SQLite FTS5) dan embedding
+  statis opsional, dengan cek relevansi supaya tidak asal jawab. Default-nya tanpa API key.
 - **Server MCP.** Agen AI (Claude Code, Claude Desktop, claude.ai) bisa membaca
   dan mencari pesan, mencari di basis pengetahuan, menjalankan query baca ke
   database, dan mengusulkan pesan. Usulan baru terkirim setelah kamu setujui.
+- **Mudah diubah.** Selector WA Web, filter, saringan relevansi, dan kamus
+  balasan ada di modul terpisah, jadi gampang disesuaikan atau diperluas.
 - **Ringan.** Cukup VPS 1 GB RAM plus swap, jalan sebagai service systemd di jam
   aktif yang kamu atur.
 
 Selain balasan otomatis, tidak ada pesan yang terkirim tanpa persetujuanmu.
+Versi saat ini membaca dan membalas di grup yang ada di allowlist. Chat pribadi
+belum didukung.
 
 ## Mulai cepat (laptop)
 
