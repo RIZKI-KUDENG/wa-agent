@@ -1,8 +1,9 @@
 # wa-agent
 
-Agen WhatsApp Web untuk grup kerja. Satu akun WhatsApp ditautkan lewat WA Web
-(Chromium headless + Playwright), lalu agen hanya bekerja di grup yang kamu
-izinkan. Chat pribadi tidak pernah dibuka.
+Agen WhatsApp Web untuk grup WhatsApp apa saja: komunitas, kantor, kelas,
+atau tim support. Satu akun WhatsApp ditautkan lewat WA Web (Chromium headless
++ Playwright), lalu agen hanya bekerja di grup yang kamu izinkan. Chat pribadi
+tidak pernah dibuka.
 
 > **Peringatan.** Otomasi WA Web tidak didukung resmi oleh WhatsApp dan bisa
 > melanggar ketentuan layanannya. Akun yang dipakai berisiko dibatasi atau
@@ -16,7 +17,8 @@ izinkan. Chat pribadi tidak pernah dibuka.
   dibaca, plus putaran berkala.
 - **Jawab otomatis.** Kalau orang tertentu men-tag akun ini, bot mencari kasus
   serupa di basis pengetahuan lalu membalas ke grup. Sumbernya spreadsheet
-  catatan helpdesk (Google Sheets atau .xlsx) dan tanya-jawab dari grup WA.
+  tanya-jawab atau catatan helpdesk (Google Sheets atau .xlsx) dan tanya-jawab
+  dari grup WA.
   Pencarian memakai BM25 (SQLite FTS5) dan embedding statis opsional, dengan cek
   relevansi supaya tidak asal jawab. Default-nya tanpa API key.
 - **Server MCP.** Agen AI (Claude Code, Claude Desktop, claude.ai) bisa membaca

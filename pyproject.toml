@@ -6,7 +6,7 @@ build-backend = "setuptools.build_meta"
 name = "wa-agent"
 version = "0.1.0"
 license = {text = "MIT"}
-description = "Agen WhatsApp Web untuk grup kerja: collector, jawab otomatis dari basis pengetahuan, dan MCP server"
+description = "Agen WhatsApp Web untuk grup WhatsApp: collector, jawab otomatis dari basis pengetahuan, dan MCP server"
 requires-python = ">=3.11"
 dependencies = ["playwright>=1.49", "mcp>=2.3,<3", "anthropic>=2.20,<3", "pyjwt[crypto]>=2.8"]
 

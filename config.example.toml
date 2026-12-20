@@ -18,7 +18,7 @@ retention_days = 14
 # WAJIB diisi. Nama grup persis seperti yang tampil di WA Web.
 # Grup yang tidak ada di daftar ini tidak pernah dibuka dan tidak direkam.
 groups = [
-  "Contoh Grup Kantor",
+  "Contoh Grup",
 ]
 # Jeda antar putaran cek (menit) + acak, supaya polanya tidak teratur.
 poll_minutes = 15
