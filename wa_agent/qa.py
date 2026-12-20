@@ -1,4 +1,4 @@
-"""Tanya-jawab dari grup WA (misal "Q&A INAPORTNET") sebagai sumber RAG, tanpa AI.
+"""Tanya-jawab dari grup WA (misal grup tanya-jawab aplikasi) sebagai sumber RAG, tanpa AI.
 
 Dua jenis pasangan:
 - "balas": pesan yang dikutip lewat reply WA = pertanyaan, balasannya = jawaban.
@@ -85,7 +85,7 @@ def _key(t: str) -> str:
     return " ".join(t.split()).rstrip("…").rstrip(". ")
 
 
-# Kata permintaan yang tidak menambah isi ("@kudeng bantu jawab dong").
+# Kata permintaan yang tidak menambah isi ("@akun bantu jawab dong").
 FILLER = {"jawab", "jawabin", "dijawab", "bantuin", "bantu", "tolong", "tlg", "dong", "donk",
           "help", "plis", "pls", "please", "cek", "coba", "nih", "sini", "kasih", "tau",
           "infoin", "gan", "bro", "min"}

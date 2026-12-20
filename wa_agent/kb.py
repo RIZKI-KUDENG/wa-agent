@@ -1,9 +1,9 @@
-"""Basis pengetahuan dari Google Sheets "FORM PIKET" (satu spreadsheet per bulan).
+"""Basis pengetahuan dari Google Sheets catatan helpdesk (misal satu spreadsheet per bulan).
 
 Tiap spreadsheet diunduh sebagai .xlsx lewat link export (sheet harus bisa
-dibuka "siapa saja yang punya link"), lalu tiap tab harian (nama tab = tanggal,
+dibuka "siapa saja yang punya link", atau lewat service account), lalu tiap tab harian (nama tab = tanggal,
 misal "05.01.2026") diubah jadi baris kasus dan diindeks dengan SQLite FTS5.
-Tanpa model lokal: pencarian BM25 saja, ringan untuk VPS 1 GB.
+Pencarian BM25, ditambah embedding statis opsional (embed.py).
 
 Nama dan nomor pelapor sengaja TIDAK disimpan.
 """

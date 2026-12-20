@@ -34,7 +34,7 @@ max_scroll_up = 15
 watch_seconds = 10
 # Jeda minimal antar kunjungan ke grup yang sama lewat mode ini.
 min_visit_gap_seconds = 60
-# Jam aktif (WIB). Di luar jam ini collector diam.
+# Jam aktif (zona waktu `timezone`). Di luar jam ini collector diam.
 active_hours = "06:30-22:00"
 timezone = "Asia/Jakarta"
 
@@ -73,19 +73,20 @@ path = ""
 allowed_hosts = []
 
 [kb]
-# Basis pengetahuan: Google Sheets "FORM PIKET" (link atau ID, satu per bulan).
+# Basis pengetahuan: Google Sheets catatan helpdesk (link atau ID, boleh lebih
+# dari satu). Format kolom: lihat docs/autoreply.md.
 # Akses: isi service_account_file dan share tiap sheet ke email service account
 # sebagai Viewer (data tetap privat). Tanpa service account, sheet harus dishare
 # "Siapa saja yang punya link: Viewer".
-# Tab harian (nama tab = tanggal, mis. "05.01.2026") diindeks; nama/nomor
-# pelapor tidak disimpan. Uji: wa-agent kb-sync, wa-agent kb-cari "double billing".
+# Kalau ada tab bernama tanggal (mis. "05.01.2026"), hanya tab itu yang diindeks.
+# Nama/nomor pelapor tidak disimpan. Uji: wa-agent kb-sync, wa-agent kb-cari "kendala".
 sheets = []
 # Unduh ulang tiap N jam (dikerjakan collector di latar). 0 = mati: data hanya
 # berubah lewat `wa-agent kb-sync` atau `wa-agent kb-impor`.
 refresh_hours = 6
 # Folder model embedding statis (tokenizer.json, emb_int8.npy, emb_scale.npy)
 # untuk pencarian berdasarkan makna, digabung dengan BM25. Kosong = BM25 saja.
-# Butuh: pip install "wa-agent[embed]". Cara membuat folder ini: lihat README.
+# Butuh: pip install "wa-agent[embed]". Cara membuat folder ini: lihat docs/autoreply.md.
 embedding_dir = ""
 # Grup tanya-jawab (harus juga ada di collector.groups). Tiap balasan pakai
 # fitur reply WA di grup ini jadi pasangan tanya-jawab di basis pengetahuan:
@@ -103,11 +104,11 @@ enabled = false
 # (systemd: /etc/wa-agent/secrets.env).
 mode = "template"
 # Nama pengirim persis seperti di WA Web (nama kontak tersimpan).
-senders = ["Rizki Arya"]
+senders = ["Nama Pengirim"]
 # Teks tag yang menandakan akun ini disebut. Di WA Web, tag ke akun sendiri
 # tampil sebagai NAMA PROFIL akun ini (bukan nama kontak di HP orang lain).
 # Kalau belum tahu bentuknya: log collector mencatat tag yang tidak cocok.
-mention = ["@kudeng"]
+mention = ["@NamaProfilAkunIni"]
 # Kosong = semua grup di collector.groups.
 groups = []
 # Tag yang lebih tua dari ini (misal terbaca saat scroll) tidak dijawab.
@@ -121,7 +122,7 @@ top_k = 12
 # Cek relevansi sebelum menjawab (tanpa API key):
 # - Saringan kata: pertanyaan soal ubah/ganti/batal/salah hanya dijawab dengan
 #   kasus yang juga soal ubah/ganti/batal/salah dan menyebut objek yang sama
-#   (pandu, PKK, PPK, ...).
+#   (daftar objek ada di autoreply.py, sesuaikan dengan domainmu).
 # - Ambang embedding (hanya kalau [kb] embedding_dir diisi). Lihat skor cos tiap
 #   kasus dengan: wa-agent kb-cari "pertanyaan"
 #   min_cos  : kasus dengan cos >= ini ikut dipertimbangkan walau katanya beda.
@@ -129,7 +130,8 @@ top_k = 12
 #              berbagi kata (0 = mati). Naikkan kalau masih ada jawaban nyasar.
 #   kuat_cos : kalimat pembuka yakin hanya kalau cos >= ini (atau kata cocok
 #              setidaknya separuh); selain itu "mungkin mirip, mohon dicek".
-# Kalibrasi (embedding statis bekko, 47 pertanyaan + 25 obrolan berlabel):
+# Kalibrasi pada satu data contoh (embedding statis bekko, 47 pertanyaan +
+# 25 obrolan berlabel). Ukur ulang dengan datamu, lihat docs/autoreply.md:
 #   wajib_cos 0   -> menjawab 98%, kasus pertama benar 70%, obrolan dijawab 11/25
 #   wajib_cos 0.6 -> menjawab 74%, kasus pertama benar 83%, obrolan dijawab 1/25
 #   wajib_cos 0.65-> menjawab 66%, kasus pertama benar 90%, obrolan dijawab 1/25

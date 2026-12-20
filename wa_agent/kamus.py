@@ -1,7 +1,7 @@
 """Kamus perbaikan singkatan dan salah ketik untuk balasan narasi (tanpa AI).
 
 Hanya dipakai saat menyusun teks balasan; data asli di kb_piket tidak diubah.
-Diambil dari kata yang benar-benar muncul di catatan FORM PIKET 2026. Tambahkan
+Diambil dari kata yang muncul di data contoh proyek ini; sesuaikan dengan datamu. Tambahkan
 entri baru di sini (huruf kecil) kalau ada salah ketik yang sering muncul.
 """
 from __future__ import annotations

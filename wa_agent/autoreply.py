@@ -135,7 +135,7 @@ def question_of(cfg: Config, text: str) -> str:
 
 
 def resolve_question(cfg: Config, conn: sqlite3.Connection, trig: Trigger) -> str | None:
-    """Pertanyaan yang dicari. Tag tanpa isi ("@kudeng bantu jawab dong") memakai
+    """Pertanyaan yang dicari. Tag tanpa isi ("@akun bantu jawab dong") memakai
     pesan yang di-reply; kalau tidak pakai reply, pertanyaan terakhir dari orang
     lain sebelum tag yang terlihat seperti pertanyaan (gelembung beruntun
     digabung). None kalau tidak ada pertanyaan yang jelas."""
