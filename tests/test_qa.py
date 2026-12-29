@@ -1,8 +1,11 @@
 """Tanya-jawab dari grup: reply, tebakan, gelembung beruntun, tag tanpa isi."""
 import unittest
-from datetime import datetime
+from datetime import datetime, timedelta
+from unittest import mock
 
 from wa_agent import autoreply, db, kb, outbox, qa
+
+from .test_collector import make_cfg
 
 NOW = datetime(2026, 12, 11, 15, 0, 0)
 CHAT, CID = "Q&A INAPORTNET", "q&a inaportnet@grup"
@@ -131,6 +134,142 @@ class TestTebakan(Base):
         rows = self.kb_rows()
         self.assertEqual(len(rows), 1)
         self.assertEqual(rows[0]["kategori"], qa.KATEGORI)
+
+
+DWT = "ini kok dwt udah diisi 11000 pas di save isinya 0"
+DWT_AGEN = ("Selamat malam pak izin, saya agen PT Contoh, ada kendala mau ajukan kedatangan kapal "
+            "KM CONTOH 1, saat mau isi dwt, waktu diedit dia tetap diangka 0, itu kenapa ya pak")
+BOT = ("Kasus seperti ini pernah masuk di diskusi grup. Tanggal 11/12 pernah ditanyakan di grup "
+       "soal dwt, dan jawabannya: klik edit.")
+
+
+class TestKasusDwt(Base):
+    """29 Des: bot mengutip candaan sebagai jawaban, dari pertanyaan yang baru saja
+    masuk. Nama orang, kapal, dan perusahaan disamarkan."""
+
+    def setUp(self):
+        super().setUp()
+        self.c = make_cfg()
+        self.c.autoreply_mention = ["@Akun Bot"]
+        self.c.autoreply_top_k = 12
+        self.c.autoreply_rerank = "mati"
+        self.c.send_max_chars = 2000
+
+    def simpan(self, q, a, jenis="tebakan", q_msg_id=None, menit_lalu=0, tanggal="2026-12-11"):
+        """Pasangan yang sudah tersimpan oleh versi lama (melewati saringan sekarang)."""
+        with self.conn:
+            kb_id = qa._put_kb(self.conn, None, jenis=jenis, chat_name=CHAT, tanggal=tanggal,
+                               question=q, answer=a)
+            qa._record(self.conn, f"A{kb_id}", head_id=f"A{kb_id}", q_msg_id=q_msg_id, q_text=q,
+                       jenis=jenis, kb_id=kb_id, chat_name=CHAT,
+                       now=NOW - timedelta(minutes=menit_lalu), status="disimpan")
+        return kb_id
+
+    def tag(self, quoted=None):
+        """Jalankan handle() untuk tag "bantu jawab"; kembalikan (status, teks outbox)."""
+        mid = self.msg("Rizki Arya", "@Akun Bot bantu jawab", 40)
+        trig = autoreply.Trigger(mid, CHAT, "@Akun Bot bantu jawab", quoted)
+        with mock.patch.object(db, "connect", return_value=_TanpaTutup(self.conn)):
+            st = autoreply.handle(self.c, trig, NOW)
+        row = self.conn.execute("SELECT text FROM outbox ORDER BY id DESC LIMIT 1").fetchone()
+        return st, row[0] if row else None
+
+    def test_putar_ulang_percakapan(self):
+        self.msg("Citra", DWT, 30)
+        self.msg("Citra", "udah ku bantu isiin juga sama aj", 31)
+        self.assertEqual(self.plain("Andi", DWT_AGEN, 31), "jawaban_bertanya")
+        self.plain("Andi", "@Akun Bot kureng, udah gw kasih full catetan setahun padahal", 32)
+        self.assertEqual(self.tag(DWT), ("tidak_cocok", None))
+
+    def test_entri_lama_di_db_tidak_dipakai(self):
+        self.msg("Citra", DWT, 30)
+        # Tersimpan oleh versi lama berhari-hari sebelumnya, bukan baru saja.
+        self.simpan(DWT, "kureng, udah gw kasih full catetan setahun padahal", menit_lalu=9999)
+        self.simpan(DWT, DWT_AGEN, jenis="balas", menit_lalu=9999)
+        self.simpan("Yang mirip cuma DWT kosong, coba edit dan save sekali lagi",
+                    "wkwk belum ada kan gw bilang", jenis="balas", menit_lalu=9999)
+        self.assertEqual(self.tag(DWT), ("tidak_cocok", None))
+
+    def test_catatan_piket_tetap_dijawab(self):
+        self.msg("Citra", DWT, 30)
+        self.simpan(DWT, "kureng, udah gw kasih full catetan setahun padahal")
+        p, t = "dwt sudah diisi pas di save jadi kosong", "refresh ajuan lalu edit dan simpan ulang"
+        i = self.conn.execute(
+            "INSERT INTO kb_piket(sheet_id, tab, tanggal, kategori, permasalahan, tindak_lanjut) "
+            "VALUES ('piket', 'x', '2026-06-26', 'KONSULTASI', ?, ?)", (p, t)).lastrowid
+        self.conn.execute("INSERT INTO kb_piket_fts(rowid, permasalahan, tindak_lanjut, kategori) "
+                          "VALUES (?, ?, ?, 'KONSULTASI')", (i, p, t))
+        self.conn.commit()
+        st, txt = self.tag(DWT)
+        self.assertEqual(st, "dijawab")
+        self.assertIn("refresh ajuan", txt)
+        self.assertNotIn("kureng", txt)
+
+    def test_percakapan_berjalan_tidak_dikutip(self):
+        q = self.msg("Citra", DWT, 30)
+        jawab = "Klik edit di data kapal lalu simpan ulang dwt"
+        # Dibalas orang di percakapan yang sama: jangan dikutip balik.
+        baru = self.simpan(DWT, jawab, jenis="balas", menit_lalu=5)
+        self.assertEqual(self.tag(DWT), ("tidak_cocok", None))
+        # Tag baru datang berjam-jam kemudian, tapi me-reply pertanyaan yang sama.
+        self.conn.execute("UPDATE kb_qa SET created_at = '2026-12-11T05:00:00', q_msg_id = ? "
+                          "WHERE kb_id = ?", (q, baru))
+        self.assertEqual(self.tag(DWT), ("tidak_cocok", None))
+
+    def test_kasus_grup_lama_lewat_balas_tetap_dipakai(self):
+        self.msg("Citra", DWT, 30)
+        self.simpan("kenapa dwt udah diisi tapi pas di save jadi 0 lagi ya?",
+                    "Klik edit di data kapal lalu simpan ulang dwt", jenis="balas",
+                    menit_lalu=9999, tanggal="2026-12-01")
+        st, txt = self.tag(DWT)
+        self.assertEqual(st, "dijawab")
+        self.assertIn("simpan ulang dwt", txt)
+
+    def test_tebakan_bisa_dinyalakan(self):
+        self.msg("Citra", DWT, 30)
+        self.simpan("kenapa dwt udah diisi tapi pas di save jadi 0 lagi ya?",
+                    "Klik edit di data kapal lalu simpan ulang dwt", menit_lalu=9999)
+        self.assertEqual(self.tag(DWT)[0], "tidak_cocok")
+        self.c.autoreply_pakai_tebakan = True
+        self.assertIn("belum pasti", self.tag(DWT)[1])
+
+    def test_pesan_keluar_bukan_pertanyaan(self):
+        self.msg("Citra", DWT, 30)
+        manual = "Yang mirip cuma DWT kosong. Kalau masih error, coba edit dan save sekali lagi"
+        self.msg("Akun Bot", manual, 35, from_me=True)
+        self.assertEqual(self.plain("Andi", "nah kan belum ada wk catatannya", 36),
+                         "tanpa_pertanyaan")
+        self.assertEqual(self.reply("Andi", "nah kan belum ada wk catatannya", 37, manual[:40]),
+                         "pesan_keluar")
+        # Pesan aslinya sudah kena retensi: dikenali dari penulis kutipan.
+        self.assertEqual(self.reply("Andi", "nah kan belum ada wk catatannya", 38,
+                                    "Coba refresh ajuannya kalau masih gagal", author="Anda"),
+                         "pesan_keluar")
+        self.assertEqual(self.kb_rows(), [])
+
+    def test_jawaban_lewat_balas_layak(self):
+        def baris(q, a, jenis=qa.KATEGORI):
+            return {"sheet_id": qa.SHEET_ID, "kategori": jenis, "permasalahan": q, "tindak_lanjut": a}
+        self.assertTrue(qa.layak_dikutip(baris(
+            "Klo begini apakah dia bayar rambu lagi?", "Tinggal bayar ini. Udah diterbitin va nya")))
+        for q, a in [("bang jangan bandel", "Dikit doang kok, tuh yang nakal"),
+                     ("kenapa salah tunjuk pandu ya?", "Kasih nomornya dulu"),
+                     ("ini memang lagi down ya?", "nah yang ini gmna\nbalesnya apa tapi"),
+                     (BOT, "nah kan belum ada wk catatannya")]:
+            self.assertFalse(qa.layak_dikutip(baris(q, a)), q)
+
+
+class _TanpaTutup:
+    """Koneksi yang mengabaikan close(), supaya handle() memakai DB uji yang sama."""
+
+    def __init__(self, conn):
+        self._c = conn
+
+    def __getattr__(self, name):
+        return getattr(self._c, name)
+
+    def close(self):
+        pass
 
 
 class TestTemplate(unittest.TestCase):

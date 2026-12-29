@@ -437,11 +437,13 @@ def _vectors(conn: sqlite3.Connection, emb):
     return ids, mat
 
 
-def search(conn: sqlite3.Connection, query: str, limit: int = 12, emb=None) -> list[dict]:
+def search(conn: sqlite3.Connection, query: str, limit: int = 12, emb=None,
+           boleh=None) -> list[dict]:
     """Kasus paling mirip, kasus yang isinya sama digabung (kolom `jumlah`).
 
     BM25 (kata, permasalahan diberi bobot paling besar); kalau `emb` diberikan,
     digabung dengan kemiripan makna (embedding) lewat reciprocal rank fusion.
+    `boleh(baris)` (opsional) menyaring baris sebelum dihitung ke `limit`.
     Tiap hasil membawa `cocok` (jumlah kata pertanyaan yang muncul) dan `cos`.
     """
     query = expand(query)
@@ -483,7 +485,7 @@ def search(conn: sqlite3.Connection, query: str, limit: int = 12, emb=None) -> l
     out: dict[tuple[str, str], dict] = {}
     for i in order:
         r = byid.get(i)
-        if r is None:
+        if r is None or (boleh is not None and not boleh(r)):
             continue
         key = (" ".join((r["permasalahan"] or "").casefold().split()),
                " ".join((r["tindak_lanjut"] or "").casefold().split()))

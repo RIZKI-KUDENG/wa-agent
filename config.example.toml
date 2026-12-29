@@ -146,6 +146,9 @@ kuat_cos = 0.7
 # per tag): "mati" (default), "claude" = selalu, "auto" = kalau kunci ada.
 rerank = "mati"
 rerank_effort = "low"
+# Boleh mengutip obrolan grup yang dijawab TANPA fitur Balas? Sering cuma candaan
+# atau obrolan lain, jadi default-nya tidak.
+pakai_tebakan = false
 # Kalau tidak ada kasus yang cocok: "diam" (tidak membalas, tercatat di tabel
 # autoreply sebagai tidak_cocok) atau "balas" ("belum menemukan kasus serupa...").
 no_match = "diam"

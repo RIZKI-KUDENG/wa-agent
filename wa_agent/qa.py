@@ -3,15 +3,16 @@
 Dua jenis pasangan:
 - "balas": pesan yang dikutip lewat reply WA = pertanyaan, balasannya = jawaban.
 - "tebakan": pesan tanpa reply dipasangkan dengan pertanyaan terbaru dari orang
-  lain dalam 30 menit sebelumnya; kategori "(belum pasti)", hanya dipakai
-  autoreply kalau tidak ada hasil yang lebih yakin.
+  lain dalam 30 menit sebelumnya; kategori "(belum pasti)". Bisa dicari lewat MCP,
+  tapi tidak dipakai autoreply (kecuali autoreply.pakai_tebakan = true).
 Jawaban yang terpecah ke beberapa gelembung beruntun dari orang yang sama
 (jeda <= 5 menit) digabung jadi satu. Disimpan ke kb_piket (sheet_id = SHEET_ID),
 jadi otomatis ikut dicari BM25 + embedding bersama catatan piket, dan tidak ikut
 terhapus oleh retensi tabel messages.
 
 Yang dibuang: jawaban basa-basi/pendek, jawaban berupa pertanyaan balik,
-mengutip pesan sendiri, dan semua yang menyangkut jawaban bot (autoreply).
+pertanyaan yang diteruskan, mengutip pesan sendiri, pesan keluar akun ini sebagai
+"pertanyaan", dan semua yang menyangkut jawaban bot (autoreply).
 Nama, nomor telepon, email, dan @mention dihapus sebelum disimpan.
 """
 from __future__ import annotations
@@ -32,6 +33,16 @@ _ASK_RE = re.compile(
     r"\?|\b(tanya|bertanya|gimana|bagaimana|kenapa|mengapa|apakah|kok|mohon|bantu|"
     r"kendala|error|eror|gagal|tidak bisa|tdk bisa|gak bisa|ga bisa|gabisa|nggak bisa|"
     r"belum bisa|belum muncul|tidak muncul|caranya)\b", re.I)
+# Penanda bahwa sebuah "jawaban" sebenarnya pertanyaan (misal keluhan agen yang
+# diteruskan). Lebih sempit dari _ASK_RE: jawaban yang sah sering memuat "error"
+# atau "mohon".
+_TANYA_RE = re.compile(
+    r"\b(gimana|gmna|gmn|gimna|bagaimana|kenapa|knp|mengapa|apakah|(mau|izin|ingin) (ber)?tanya|"
+    r"ada kendala)\b", re.I)
+# Jawaban singkat yang cuma meminta data ("kasih nomornya dulu"), belum solusi.
+_MINTA_DATA_RE = re.compile(
+    r"^\W*(coba |tolong |boleh )?(kasih|minta|kirim|kirimin|share|spill)\w*\s+"
+    r"(\w+\s+)?(nomor|nomer|no|pkk|ss|screenshot|datanya)", re.I)
 RUN_GAP_MIN = 5     # jeda maksimal antar gelembung beruntun satu orang
 RUN_MAX = 8
 MIN_Q_CHARS = 15
@@ -147,8 +158,29 @@ def looks_like_question(text: str) -> bool:
     return len(scrub(text)) >= MIN_Q_CHARS and bool(_ASK_RE.search(text or ""))
 
 
+def asks_back(answer: str) -> bool:
+    """True kalau teks jawaban sebenarnya pertanyaan atau cuma minta data."""
+    return (answer.rstrip().endswith("?") or bool(_TANYA_RE.search(answer))
+            or (len(answer.split()) <= 6 and bool(_MINTA_DATA_RE.match(answer))))
+
+
+def layak_dikutip(row: dict, pakai_tebakan: bool = False) -> bool:
+    """Boleh tidaknya sebuah baris kb_piket dipakai autoreply. Catatan piket selalu
+    boleh. Pasangan dari grup hanya kalau jawabannya lewat Balas, yang dibalas
+    memang pertanyaan, dan jawabannya bukan pertanyaan. Dicek saat mencari, jadi
+    berlaku juga untuk pasangan yang tersimpan sebelum aturan ini ada."""
+    if row["sheet_id"] != SHEET_ID:
+        return True
+    if row["kategori"] == KATEGORI_TEBAKAN and not pakai_tebakan:
+        return False
+    q = row["permasalahan"] or ""
+    return (looks_like_question(q) and not _BOT_RE.match(_key(q))
+            and not asks_back(row["tindak_lanjut"] or ""))
+
+
 def judge(conn: sqlite3.Connection, *, chat_name: str, question: str, answer: str,
-          quoted_author: str | None, sender_name: str | None, from_me: bool) -> str | None:
+          quoted_author: str | None, sender_name: str | None, from_me: bool,
+          q_msg_id: str | None = None) -> str | None:
     """Alasan pasangan dibuang, atau None kalau layak disimpan."""
     qa_ = (quoted_author or "").strip().casefold().lstrip("~ ")
     if qa_ and (qa_ in _SELF and from_me
@@ -156,12 +188,15 @@ def judge(conn: sqlite3.Connection, *, chat_name: str, question: str, answer: st
         return "kutip_diri_sendiri"
     if _is_bot_text(conn, chat_name, question) or (from_me and _is_bot_text(conn, chat_name, answer)):
         return "jawaban_bot"
+    q_row = _row(conn, q_msg_id) if q_msg_id else None
+    if qa_ in _SELF or (q_row is not None and q_row[4]):
+        return "pesan_keluar"  # yang dibalas pesan akun ini, bukan pertanyaan orang
     if len(question) < MIN_Q_CHARS:
         return "pertanyaan_pendek"
     if (len(answer) < MIN_A_CHARS or len(answer.split()) < MIN_A_WORDS or _chit_chat(answer)
             or substantive(answer) < 2):
         return "jawaban_pendek"
-    if answer.rstrip().endswith("?"):
+    if asks_back(answer):
         return "jawaban_bertanya"
     return None
 
@@ -265,7 +300,8 @@ def _record(conn, msg_id, *, head_id, q_msg_id, q_text, jenis, kb_id, chat_name,
 def _store_pair(conn, *, msg_id, head_id, q_msg_id, question, answer, jenis, chat_name,
                 sender_name, from_me, quoted_author, sent_at, now, kb_id=None) -> str:
     reason = judge(conn, chat_name=chat_name, question=question, answer=answer,
-                   quoted_author=quoted_author, sender_name=sender_name, from_me=from_me)
+                   quoted_author=quoted_author, sender_name=sender_name, from_me=from_me,
+                   q_msg_id=q_msg_id)
     with conn:
         if reason is None:
             if jenis == "balas" and q_msg_id:
@@ -360,7 +396,7 @@ def guess(conn: sqlite3.Connection, *, msg_id: str, chat_id: str, chat_name: str
     if not run:
         return "tidak_ada"
     answer = _join(r[6] for r in run)
-    if answer.rstrip().endswith("?"):
+    if asks_back(answer):
         return "jawaban_bertanya"
     first = run[0]
     since = (datetime.fromisoformat(sent_at) - timedelta(minutes=window_min)).strftime(
@@ -372,8 +408,14 @@ def guess(conn: sqlite3.Connection, *, msg_id: str, chat_id: str, chat_name: str
                              AND k.status IN ('disimpan', 'lanjutan', 'diganti_balas'))
              AND NOT EXISTS (SELECT 1 FROM kb_qa k WHERE k.msg_id = m.msg_id)
            ORDER BY m.id DESC LIMIT 50""", (chat_id, first[0], since)).fetchall()
+    # Sesudah akun ini (bot atau pemiliknya) menulis di grup, obrolan berikutnya
+    # biasanya menanggapi tulisan itu, bukan menjawab pertanyaan sebelumnya.
+    keluar = conn.execute("SELECT MAX(id) FROM messages WHERE chat_id = ? AND id < ? AND from_me = 1",
+                          (chat_id, first[0])).fetchone()[0] or 0
     for (qid,) in rows:
         qrow = _row(conn, qid)
+        if qrow[0] <= keluar:
+            break
         if _same_sender(qrow, first) or not looks_like_question(qrow[6]):
             continue
         # Pertanyaan juga bisa terpecah ke beberapa gelembung.
@@ -411,6 +453,28 @@ def context_question(conn: sqlite3.Connection, msg_id: str, *,
         if looks_like_question(r[6]) and not _is_bot_text(conn, _chat_name(conn, r[1]) or "", r[6]):
             return _join(x[6] for x in run_of(conn, r[1], until_id=tag[0])) or None
     return None
+
+
+def percakapan_berjalan(conn: sqlite3.Connection, *, msg_id: str, chat_name: str,
+                        quoted_text: str | None, now: datetime,
+                        window_min: int = GUESS_WINDOW_MIN * 2) -> set[int]:
+    """Baris kb_piket yang berasal dari percakapan yang sedang ditanyakan: pasangan
+    dari grup ini yang baru dibuat dalam window_min menit terakhir, dan semua
+    pasangan untuk pesan yang di-reply oleh tag. Bukan kasus lama, jadi jangan
+    dikutip balik ke grup."""
+    init(conn)
+    since = (now - timedelta(minutes=window_min)).strftime("%Y-%m-%dT%H:%M:%S")
+    out = {r[0] for r in conn.execute(
+        "SELECT kb_id FROM kb_qa WHERE chat_name = ? AND created_at >= ? AND kb_id IS NOT NULL",
+        (chat_name, since))}
+    tag = _row(conn, msg_id)
+    if tag is not None and quoted_text:
+        qid = full_question(conn, tag[2], quoted_text)[0]
+        # Pasangan bisa menunjuk gelembung lain dari pertanyaan yang sama.
+        for r in run_of(conn, qid, until_id=tag[0]) if qid else []:
+            out |= {k[0] for k in conn.execute(
+                "SELECT kb_id FROM kb_qa WHERE q_msg_id = ? AND kb_id IS NOT NULL", (r[1],))}
+    return out
 
 
 def _chat_name(conn: sqlite3.Connection, msg_id: str) -> str | None:

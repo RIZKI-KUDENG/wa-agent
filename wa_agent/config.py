@@ -65,6 +65,7 @@ class Config:
     autoreply_wajib_cos: float = 0.6  # >0: semua kasus wajib secocok ini (embedding)
     autoreply_kuat_cos: float = 0.7  # pembuka "yakin" kalau makna setinggi ini
     autoreply_rerank_effort: str = "low"
+    autoreply_pakai_tebakan: bool = False  # kutip obrolan grup yang dijawab tanpa Balas
     # Kalau tidak ada kasus yang cocok: diam (tidak membalas) | balas ("belum menemukan...")
     autoreply_no_match: str = "diam"
 
@@ -150,6 +151,7 @@ def load(path: str) -> Config:
         autoreply_min_cos=float(ar.get("min_cos", 0.55)),
         autoreply_wajib_cos=float(ar.get("wajib_cos", 0.6)),
         autoreply_kuat_cos=float(ar.get("kuat_cos", 0.7)),
+        autoreply_pakai_tebakan=bool(ar.get("pakai_tebakan", False)),
         autoreply_rerank_effort=ar.get("rerank_effort", "low"),
         autoreply_no_match=ar.get("no_match", "diam"),
     )

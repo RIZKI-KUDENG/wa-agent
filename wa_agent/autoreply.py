@@ -527,11 +527,15 @@ def _short(t: str | None, n: int = 350) -> str:
     return t if len(t) <= n else t[:n].rsplit(" ", 1)[0] + "…"
 
 
-def answer(cfg: Config, conn: sqlite3.Connection, question: str) -> str | None:
-    """Teks jawaban, atau None kalau tidak ada kasus yang benar-benar cocok."""
+def answer(cfg: Config, conn: sqlite3.Connection, question: str,
+           lewati: set[int] = frozenset()) -> str | None:
+    """Teks jawaban, atau None kalau tidak ada kasus yang benar-benar cocok.
+    `lewati`: id kb_piket yang tidak boleh dikutip (percakapan yang sedang berjalan)."""
     from . import embed
     emb = embed.get(cfg.kb_embedding_dir)
-    rows = kb.search(conn, question, cfg.autoreply_top_k, emb=emb)
+    rows = kb.search(conn, question, cfg.autoreply_top_k, emb=emb,
+                     boleh=lambda r: r["id"] not in lewati
+                     and qa.layak_dikutip(r, cfg.autoreply_pakai_tebakan))
     min_cos = cfg.autoreply_min_cos
     kandidat = [r for r in rows if _dasar(r, min_cos)]
     if emb is not None and cfg.autoreply_wajib_cos > 0:
@@ -574,7 +578,12 @@ def handle(cfg: Config, trig: Trigger, now: datetime) -> str:
             return "gagal"
         try:
             question = resolve_question(cfg, conn, trig)
-            text = ASK_REPLY if question is None else answer(cfg, conn, question)
+            if question is None:
+                text = ASK_REPLY
+            else:
+                text = answer(cfg, conn, question, qa.percakapan_berjalan(
+                    conn, msg_id=trig.msg_id, chat_name=trig.chat_name,
+                    quoted_text=trig.quoted_text, now=now))
             if text is None:
                 if (cfg.autoreply_no_match or "diam").casefold() != "balas":
                     # Lebih baik diam daripada menjawab dengan kasus yang tidak nyambung.

@@ -1,6 +1,7 @@
 """Logika Collector tanpa browser: penyimpanan per grup dan pengaman kotak cari."""
 import asyncio
 import unittest
+from datetime import datetime
 
 from wa_agent import collector as col
 from wa_agent import config
@@ -27,6 +28,8 @@ def make_cfg():
 class Base(unittest.TestCase):
     def setUp(self):
         self.c = col.Collector(make_cfg())
+        # Jam dibekukan: pesan uji bertanggal 11/12/2026 dan retensinya 14 hari.
+        self.c.now = lambda: datetime(2026, 12, 11, 12, 0, 0)
 
     def tearDown(self):
         self.c.conn.close()

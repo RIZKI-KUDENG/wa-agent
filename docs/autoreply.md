@@ -49,12 +49,19 @@ tambahan, tanpa AI:
   jawaban.
 - **Tanpa Balas.** Jawaban dipasangkan dengan pertanyaan terbaru dari orang lain
   dalam 30 menit sebelumnya, dengan kategori "Diskusi grup (belum pasti)".
-  Pasangan ini hanya dipakai kalau tidak ada hasil yang lebih yakin, dan diganti
-  otomatis kalau belakangan ada yang menjawab lewat Balas.
+  Pasangan ini bisa dicari lewat MCP, tapi **tidak dipakai bot** karena sering
+  cuma obrolan. Diganti otomatis kalau belakangan ada yang menjawab lewat Balas.
+  Kalau tetap mau dipakai saat tidak ada hasil lain: `pakai_tebakan = true`.
 - Gelembung beruntun dari orang yang sama (jeda paling lama 5 menit) digabung.
 - Yang dibuang: basa-basi, jawaban terlalu pendek atau berupa pertanyaan balik,
-  tag permintaan seperti "@akun bantu jawab dong", dan semua jawaban bot. Nama,
-  nomor, email, dan @mention dihapus.
+  pertanyaan yang diteruskan, tag permintaan seperti "@akun bantu jawab dong",
+  balasan ke pesan akun ini, dan semua jawaban bot. Nama, nomor, email, dan
+  @mention dihapus.
+- Bot tidak mengutip percakapan yang sedang berjalan: pasangan dari grup yang
+  sama dalam 60 menit terakhir, dan pasangan untuk pesan yang di-reply oleh tag.
+
+Aturan di atas dicek lagi setiap kali bot mencari jawaban, jadi pasangan lama yang
+terlanjur tersimpan ikut tersaring tanpa perlu dihapus.
 
 Pasangan disimpan di `kb_piket` (`sheet_id = 'wa-qa'`), jadi tidak ikut
 terhapus retensi pesan.
